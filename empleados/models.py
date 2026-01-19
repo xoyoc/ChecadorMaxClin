@@ -33,6 +33,12 @@ class Empleado(models.Model):
     )  # Para almacenar el encoding facial
 
     # Información laboral
+    sucursal = models.CharField(
+        max_length=100,
+        verbose_name='Sucursal',
+        blank=True,
+        null=True
+    )
     horas_semana = models.IntegerField(
         default=40,
         verbose_name='Horas por Semana'
