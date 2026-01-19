@@ -184,6 +184,7 @@ if 'RENDER' in os.environ:
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
     'https://checador-loginco-app-zd3ie.ondigitalocean.app',
+    'https://checador-sq-app-7ssnh.ondigitalocean.app',
 ]
 
 # Add dynamically from environment if available
