@@ -101,13 +101,35 @@ WSGI_APPLICATION = 'checador.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-# Default database configuration (SQLite for development)
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Check if we have PostgreSQL configuration in .env
+db_engine = config('DB_ENGINE', default=None)
+db_name = config('DB_NAME', default=None)
+
+if db_engine and db_name:
+    # Use PostgreSQL from .env
+    DATABASES = {
+        'default': {
+            'ENGINE': db_engine,
+            'NAME': db_name,
+            'USER': config('DB_USER'),
+            'PASSWORD': config('DB_PASSWORD'),
+            'HOST': config('DB_HOST'),
+            'PORT': config('DB_PORT', cast=int),
+            'OPTIONS': {
+                'sslmode': 'require',
+            },
+        }
     }
-}
+    print(f"[32m✅ Conectando a PostgreSQL: {db_name}@{config('DB_HOST')}[0m")
+else:
+    # Default database configuration (SQLite for development)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
+    print(f"[33m⚠️  Usando SQLite: {BASE_DIR / 'db.sqlite3'}[0m")
 
 
 # Password validation

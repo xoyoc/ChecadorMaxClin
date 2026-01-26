@@ -77,6 +77,9 @@
                                 Detener
                             </button>
                         </div>
+                        <button id="switchCamera" class="mt-2 w-full bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg font-semibold transition hidden">
+                            <i class="fas fa-sync-alt mr-2"></i>Cambiar Cámara
+                        </button>
                     </div>
                 </div>
 
@@ -148,6 +151,7 @@
         let canvas = document.getElementById('canvas');
         let context = canvas.getContext('2d');
         let stream = null;
+        let currentFacingMode = 'user'; // 'user' = frontal, 'environment' = trasera
 
         const startCameraBtn = document.getElementById('startCamera');
         const stopCameraBtn = document.getElementById('stopCamera');
@@ -159,14 +163,19 @@
         const resultDiv = document.getElementById('result');
         const lastRecordDiv = document.getElementById('lastRecord');
 
-        // Activar cámara
-        startCameraBtn.addEventListener('click', async () => {
+        // Función para iniciar cámara con facingMode específico
+        async function startCameraWithMode(facingMode) {
             try {
+                // Detener stream anterior si existe
+                if (stream) {
+                    stream.getTracks().forEach(track => track.stop());
+                }
+
                 stream = await navigator.mediaDevices.getUserMedia({ 
                     video: { 
                         width: { ideal: 1280 },
                         height: { ideal: 720 },
-                        facingMode: 'user'
+                        facingMode: facingMode
                     } 
                 });
                 video.srcObject = stream;
@@ -174,12 +183,27 @@
                 videoPlaceholder.style.display = 'none';
                 startCameraBtn.classList.add('hidden');
                 stopCameraBtn.classList.remove('hidden');
-                cameraStatus.innerHTML = '<i class="fas fa-circle text-green-500 animate-pulse"></i> Cámara activa';
+                document.getElementById('switchCamera').classList.remove('hidden');
+                
+                const cameraType = facingMode === 'user' ? 'Frontal' : 'Trasera';
+                cameraStatus.innerHTML = `<i class="fas fa-circle text-green-500 animate-pulse"></i> Cámara ${cameraType} activa`;
                 btnEntrada.disabled = false;
                 btnSalida.disabled = false;
             } catch (err) {
                 showResult('error', 'Error al acceder a la cámara: ' + err.message);
             }
+        }
+
+        // Activar cámara
+        startCameraBtn.addEventListener('click', async () => {
+            await startCameraWithMode(currentFacingMode);
+        });
+
+        // Cambiar cámara
+        document.getElementById('switchCamera').addEventListener('click', async () => {
+            // Alternar entre frontal y trasera
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            await startCameraWithMode(currentFacingMode);
         });
 
         // Detener cámara
@@ -191,6 +215,7 @@
                 videoPlaceholder.style.display = 'flex';
                 startCameraBtn.classList.remove('hidden');
                 stopCameraBtn.classList.add('hidden');
+                document.getElementById('switchCamera').classList.add('hidden');
                 cameraStatus.innerHTML = '<i class="fas fa-circle text-red-500 animate-pulse"></i> Cámara desactivada';
                 btnEntrada.disabled = true;
                 btnSalida.disabled = true;
