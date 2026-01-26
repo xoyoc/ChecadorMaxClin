@@ -162,6 +162,71 @@ def dashboard_view(request):
 
 @login_required
 @user_passes_test(lambda u: u.is_staff)
+def crear_empleado_view(request):
+    """Vista para crear nuevo empleado y usuario (solo para staff)"""
+    if request.method == 'POST':
+        username = request.POST.get('username')
+        email = request.POST.get('email')
+        password = request.POST.get('password')
+        password_confirm = request.POST.get('password_confirm')
+        first_name = request.POST.get('first_name')
+        last_name = request.POST.get('last_name')
+        codigo_empleado = request.POST.get('codigo_empleado')
+        departamento = request.POST.get('departamento')
+        puesto = request.POST.get('puesto')
+        sucursal = request.POST.get('sucursal')
+        horas_semana = request.POST.get('horas_semana', 40)
+        fecha_ingreso = request.POST.get('fecha_ingreso')
+        
+        # Validaciones
+        if password != password_confirm:
+            messages.error(request, 'Las contraseñas no coinciden.')
+            return render(request, 'empleados/crear.html', {'data': request.POST})
+        if User.objects.filter(username=username).exists():
+            messages.error(request, 'El nombre de usuario ya existe.')
+            return render(request, 'empleados/crear.html', {'data': request.POST})
+        
+        if email and User.objects.filter(email=email).exists():
+            messages.error(request, 'El correo electrónico ya está registrado.')
+            return render(request, 'empleados/crear.html', {'data': request.POST})
+        
+        if Empleado.objects.filter(codigo_empleado=codigo_empleado).exists():
+            messages.error(request, 'El código de empleado ya está en uso.')
+            return render(request, 'empleados/crear.html', {'data': request.POST})
+        
+        try:
+            # Crear usuario
+            user = User.objects.create_user(
+                username=username,
+                email=email or '',
+                password=password,
+                first_name=first_name or '',
+                last_name=last_name or ''
+            )
+            
+            # Crear empleado
+            empleado = Empleado.objects.create(
+                user=user,
+                codigo_empleado=codigo_empleado,
+                departamento=departamento,
+                puesto=puesto or '',
+                sucursal=sucursal or '',
+                horas_semana=int(horas_semana),
+                fecha_ingreso=fecha_ingreso if fecha_ingreso else None
+            )
+            
+            messages.success(request, f'Empleado {empleado.nombre_completo} creado exitosamente.')
+            return redirect('empleados:register_face', empleado_id=empleado.pk)
+            
+        except Exception as e:
+            messages.error(request, f'Error al crear el empleado: {str(e)}')
+            return render(request, 'empleados/crear.html', {'data': request.POST})
+    
+    return render(request, 'empleados/crear.html')
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
 def empleados_lista_view(request):
     """Lista de empleados (solo para staff)"""
     search = request.GET.get('search', '')
