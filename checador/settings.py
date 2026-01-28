@@ -283,7 +283,17 @@ EMAIL_PORT = 2525
 EMAIL_USE_TLS = True
 EMAIL_USE_SSL = False
 EMAIL_HOST_USER = 'apikey'
-EMAIL_HOST_PASSWORD = config('EMAIL_PASSWORD')  # Usar config() para leer del .env
+# Cargar desde variables de entorno (producción) o desde .env (desarrollo)
+if 'EMAIL_HOST_PASSWORD' in os.environ:
+    EMAIL_HOST_PASSWORD = os.environ['EMAIL_HOST_PASSWORD']
+    print("[32m✅ EMAIL_HOST_PASSWORD cargado desde variable de entorno[0m")
+else:
+    try:
+        EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD')
+        print("[32m✅ EMAIL_HOST_PASSWORD cargado desde .env[0m")
+    except Exception as e:
+        print(f"[31m❌ Error cargando EMAIL_HOST_PASSWORD: {e}[0m")
+        EMAIL_HOST_PASSWORD = ''
 EMAIL_TIMEOUT = 10  # Timeout más corto para reintentos
 DEFAULT_FROM_EMAIL = 'Sistema de Checador <notificaciones@sqtransformaciones.com.mx>'
 # === CONFIGURACIÓN DE DIGITALOCEAN SPACES ===
