@@ -283,7 +283,7 @@ EMAIL_PORT = 2525
 EMAIL_USE_TLS = True
 EMAIL_USE_SSL = False
 EMAIL_HOST_USER = 'apikey'
-EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD')  # Usar config() para leer del .env
+EMAIL_HOST_PASSWORD = config('EMAIL_PASSWORD')  # Usar config() para leer del .env
 EMAIL_TIMEOUT = 10  # Timeout más corto para reintentos
 DEFAULT_FROM_EMAIL = 'Sistema de Checador <notificaciones@sqtransformaciones.com.mx>'
 # === CONFIGURACIÓN DE DIGITALOCEAN SPACES ===
