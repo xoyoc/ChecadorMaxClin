@@ -16,8 +16,20 @@
     .turno-select.nocturno { background-color: #e0e7ff; }
     .turno-select.mixto { background-color: #d1fae5; }
     .turno-select.assigned { font-weight: bold; }
-    .domingo { background-color: #fef2f2; }
-    .sabado { background-color: #fffbeb; }
+    
+    /* Colores para días de la semana */
+    .dia-domingo { background-color: #fee2e2; }  /* Rojo claro */
+    .dia-sabado { background-color: #fef3c7; }   /* Amarillo claro */
+    .dia-lunes { background-color: #dbeafe; }    /* Azul claro */
+    .dia-martes { background-color: #fce7f3; }   /* Rosa claro */
+    .dia-miercoles { background-color: #d1fae5; }/* Verde claro */
+    .dia-jueves { background-color: #fef9c3; }   /* Amarillo limón */
+    .dia-viernes { background-color: #e0e7ff; }  /* Índigo claro */
+    
+    /* Header día */
+    .dia-header { font-size: 0.7rem; line-height: 1.2; }
+    .dia-numero { font-weight: bold; display: block; }
+    .dia-nombre { font-weight: normal; font-size: 0.65rem; color: #4b5563; display: block; }
 </style>
 {% endblock %}
 
@@ -80,8 +92,9 @@
             <tr>
                 <th class="emp-name border text-left font-medium text-gray-600">Empleado</th>
                 {% for dia in dias %}
-                <th class="border font-medium text-gray-600 {% if dia|add:0 %}{% widthratio dia 1 1 as d %}{% endif %}">
-                    {{ dia }}
+                <th class="border font-medium text-gray-600 dia-header" id="dia-header-{{ dia }}" data-dia="{{ dia }}">
+                    <span class="dia-numero">{{ dia }}</span>
+                    <span class="dia-nombre" id="dia-nombre-{{ dia }}"></span>
                 </th>
                 {% endfor %}
             </tr>
@@ -93,7 +106,7 @@
                     {{ row.empleado.codigo_empleado }} - {{ row.empleado.nombre_completo|truncatechars:20 }}
                 </td>
                 {% for celda in row.celdas %}
-                <td class="border p-0">
+                <td class="border p-0" id="celda-{{ row.empleado.id }}-{{ celda.dia }}" data-dia="{{ celda.dia }}">
                     <select class="turno-select w-full {% if celda.es_descanso %}descanso{% endif %}"
                             data-empleado="{{ row.empleado.id }}"
                             data-dia="{{ celda.dia }}"
@@ -126,6 +139,10 @@
 const YEAR = {{ year }};
 const MONTH = {{ month }};
 const CSRF_TOKEN = '{{ csrf_token }}';
+
+// Nombres de días en español
+const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const DIAS_SEMANA_CLASE = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 
 // Color coding
 const TURNO_COLORS = {
@@ -197,8 +214,44 @@ function guardarTodo() {
     });
 }
 
+// Función para obtener día de la semana
+function getDiaSemana(year, month, day) {
+    // JavaScript Date months are 0-indexed (0 = Enero)
+    const date = new Date(year, month - 1, day);
+    return date.getDay(); // 0 = Domingo, 1 = Lunes, ...
+}
+
+// Aplicar nombres de días y colores
+function aplicarDiasYColores() {
+    const dias = {{ dias|safe }}; // Lista de números de días del mes
+    
+    dias.forEach(dia => {
+        const diaSemanaNum = getDiaSemana(YEAR, MONTH, dia);
+        const nombreDia = DIAS_SEMANA[diaSemanaNum];
+        const claseDia = DIAS_SEMANA_CLASE[diaSemanaNum];
+        
+        // Actualizar header
+        const headerNombre = document.getElementById(`dia-nombre-${dia}`);
+        if (headerNombre) {
+            headerNombre.textContent = nombreDia;
+        }
+        
+        const header = document.getElementById(`dia-header-${dia}`);
+        if (header) {
+            header.classList.add(`dia-${claseDia}`);
+        }
+        
+        // Aplicar color a todas las celdas de ese día
+        const celdas = document.querySelectorAll(`td[data-dia="${dia}"]`);
+        celdas.forEach(celda => {
+            celda.classList.add(`dia-${claseDia}`);
+        });
+    });
+}
+
 // Apply initial colors
 document.addEventListener('DOMContentLoaded', function() {
+    aplicarDiasYColores();
     document.querySelectorAll('.turno-select').forEach(onCeldaChange);
 });
 </script>
