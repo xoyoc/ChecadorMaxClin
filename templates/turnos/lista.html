@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+
+{% block title %}Turnos - Sistema de Asistencias{% endblock %}
+
+{% block content %}
+<div class="flex justify-between items-center mb-6">
+    <h1 class="text-2xl font-bold text-gray-800">
+        <i class="fas fa-clock mr-2"></i>Turnos
+    </h1>
+    <a href="{% url 'turno_crear' %}" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md">
+        <i class="fas fa-plus mr-1"></i>Nuevo Turno
+    </a>
+</div>
+
+<div class="bg-white shadow-md rounded-lg overflow-hidden">
+    <table class="min-w-full divide-y divide-gray-200">
+        <thead class="bg-gray-50">
+            <tr>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Nombre</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Entrada</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Salida</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Break (min)</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tolerancia (min)</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Horas Efectivas</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Estado</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Acciones</th>
+            </tr>
+        </thead>
+        <tbody class="bg-white divide-y divide-gray-200">
+            {% for turno in turnos %}
+            <tr class="{% if not turno.activo %}bg-gray-100 opacity-60{% endif %}">
+                <td class="px-6 py-4 whitespace-nowrap font-medium text-gray-900">{{ turno.nombre }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-gray-600">{{ turno.hora_entrada|time:"H:i" }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-gray-600">{{ turno.hora_salida|time:"H:i" }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-gray-600">{{ turno.tiempo_break }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-gray-600">{{ turno.tolerancia_minutos }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-gray-600">{{ turno.horas_efectivas|floatformat:1 }}h</td>
+                <td class="px-6 py-4 whitespace-nowrap">
+                    {% if turno.activo %}
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">Activo</span>
+                    {% else %}
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">Inactivo</span>
+                    {% endif %}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                    <a href="{% url 'turno_editar' turno.id %}" class="text-blue-600 hover:text-blue-800 mr-3">
+                        <i class="fas fa-edit"></i> Editar
+                    </a>
+                    {% if turno.activo %}
+                    <a href="{% url 'turno_eliminar' turno.id %}" class="text-red-600 hover:text-red-800" onclick="return confirm('Desactivar turno {{ turno.nombre }}?')">
+                        <i class="fas fa-ban"></i> Desactivar
+                    </a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="8" class="px-6 py-4 text-center text-gray-500">No hay turnos registrados.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

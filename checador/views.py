@@ -1,13 +1,18 @@
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login, logout, authenticate
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django.db.models import Count, Q
 from django.utils import timezone
-from datetime import datetime, timedelta
+from django.http import JsonResponse
+from django.views.decorators.http import require_POST
+from datetime import datetime, timedelta, date
+import calendar
+import json
 from empleados.models import Empleado
 from registros.models import RegistroAsistencia
+from horarios.models import Turno, AsignacionTurno
 
 
 def login_view(request):
@@ -311,3 +316,236 @@ def registros_lista_view(request):
 def marcar_asistencia_view(request):
     """Vista para marcar asistencia (redirige a facial recognition)"""
     return redirect('facial_recognition')
+
+
+# === TURNOS CRUD ===
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+def turnos_lista_view(request):
+    """Lista de turnos"""
+    turnos = Turno.objects.all()
+    return render(request, 'turnos/lista.html', {'turnos': turnos})
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+def turno_crear_view(request):
+    """Crear turno"""
+    if request.method == 'POST':
+        nombre = request.POST.get('nombre')
+        hora_entrada = request.POST.get('hora_entrada')
+        hora_salida = request.POST.get('hora_salida')
+        tolerancia_minutos = request.POST.get('tolerancia_minutos', 10)
+        tiempo_break = request.POST.get('tiempo_break', 0)
+
+        if Turno.objects.filter(nombre=nombre).exists():
+            messages.error(request, 'Ya existe un turno con ese nombre.')
+            return render(request, 'turnos/crear.html', {'data': request.POST})
+
+        Turno.objects.create(
+            nombre=nombre,
+            hora_entrada=hora_entrada,
+            hora_salida=hora_salida,
+            tolerancia_minutos=int(tolerancia_minutos),
+            tiempo_break=int(tiempo_break),
+        )
+        messages.success(request, f'Turno "{nombre}" creado exitosamente.')
+        return redirect('turnos_lista')
+
+    return render(request, 'turnos/crear.html')
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+def turno_editar_view(request, turno_id):
+    """Editar turno"""
+    turno = get_object_or_404(Turno, pk=turno_id)
+
+    if request.method == 'POST':
+        turno.nombre = request.POST.get('nombre')
+        turno.hora_entrada = request.POST.get('hora_entrada')
+        turno.hora_salida = request.POST.get('hora_salida')
+        turno.tolerancia_minutos = int(request.POST.get('tolerancia_minutos', 10))
+        turno.tiempo_break = int(request.POST.get('tiempo_break', 0))
+        turno.save()
+        messages.success(request, f'Turno "{turno.nombre}" actualizado exitosamente.')
+        return redirect('turnos_lista')
+
+    return render(request, 'turnos/editar.html', {'turno': turno})
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+def turno_eliminar_view(request, turno_id):
+    """Desactivar turno (soft delete)"""
+    turno = get_object_or_404(Turno, pk=turno_id)
+    turno.activo = False
+    turno.save()
+    messages.success(request, f'Turno "{turno.nombre}" desactivado.')
+    return redirect('turnos_lista')
+
+
+# === ROL MENSUAL ===
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+def rol_mensual_view(request):
+    """Vista grid tipo Excel para asignar turnos por día del mes"""
+    # Obtener mes y año de los parámetros o usar actual
+    hoy = timezone.now().date()
+    year = int(request.GET.get('year', hoy.year))
+    month = int(request.GET.get('month', hoy.month))
+    sucursal = request.GET.get('sucursal', '')
+    departamento = request.GET.get('departamento', '')
+
+    # Calcular días del mes
+    num_dias = calendar.monthrange(year, month)[1]
+    dias = list(range(1, num_dias + 1))
+
+    # Navegación
+    if month == 1:
+        prev_month, prev_year = 12, year - 1
+    else:
+        prev_month, prev_year = month - 1, year
+
+    if month == 12:
+        next_month, next_year = 1, year + 1
+    else:
+        next_month, next_year = month + 1, year
+
+    # Nombre del mes
+    meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+             'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+    nombre_mes = meses[month]
+
+    # Filtrar empleados
+    empleados = Empleado.objects.filter(activo=True).select_related('user')
+    if sucursal:
+        empleados = empleados.filter(sucursal__icontains=sucursal)
+    if departamento:
+        empleados = empleados.filter(departamento__icontains=departamento)
+    empleados = empleados.order_by('codigo_empleado')
+
+    # Obtener asignaciones del mes
+    fecha_inicio = date(year, month, 1)
+    fecha_fin = date(year, month, num_dias)
+    asignaciones = AsignacionTurno.objects.filter(
+        fecha__gte=fecha_inicio,
+        fecha__lte=fecha_fin,
+        empleado__in=empleados
+    ).select_related('turno', 'empleado')
+
+    # Crear dict de asignaciones: {(empleado_id, dia): asignacion}
+    asignaciones_dict = {}
+    for a in asignaciones:
+        asignaciones_dict[(a.empleado_id, a.fecha.day)] = a
+
+    # Construir grid data
+    grid = []
+    for emp in empleados:
+        row = {
+            'empleado': emp,
+            'celdas': []
+        }
+        for dia in dias:
+            asig = asignaciones_dict.get((emp.id, dia))
+            row['celdas'].append({
+                'dia': dia,
+                'turno_id': asig.turno_id if asig and not asig.es_descanso else None,
+                'es_descanso': asig.es_descanso if asig else False,
+            })
+        grid.append(row)
+
+    turnos = Turno.objects.filter(activo=True)
+    sucursales = Empleado.objects.filter(activo=True).values_list('sucursal', flat=True).distinct()
+    departamentos = Empleado.objects.filter(activo=True).values_list('departamento', flat=True).distinct()
+
+    context = {
+        'grid': grid,
+        'dias': dias,
+        'turnos': turnos,
+        'year': year,
+        'month': month,
+        'nombre_mes': nombre_mes,
+        'prev_month': prev_month,
+        'prev_year': prev_year,
+        'next_month': next_month,
+        'next_year': next_year,
+        'sucursales': sucursales,
+        'departamentos': departamentos,
+        'sucursal_selected': sucursal,
+        'departamento_selected': departamento,
+    }
+    return render(request, 'rol_mensual.html', context)
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+@require_POST
+def guardar_asignacion_turno(request):
+    """Guardar una asignación individual via AJAX"""
+    try:
+        data = json.loads(request.body)
+        empleado_id = data.get('empleado_id')
+        fecha_str = data.get('fecha')
+        turno_id = data.get('turno_id')
+        es_descanso = data.get('es_descanso', False)
+
+        fecha = datetime.strptime(fecha_str, '%Y-%m-%d').date()
+
+        if es_descanso:
+            asig, _ = AsignacionTurno.objects.update_or_create(
+                empleado_id=empleado_id,
+                fecha=fecha,
+                defaults={'turno': None, 'es_descanso': True}
+            )
+        elif turno_id:
+            turno = Turno.objects.get(pk=turno_id)
+            asig, _ = AsignacionTurno.objects.update_or_create(
+                empleado_id=empleado_id,
+                fecha=fecha,
+                defaults={'turno': turno, 'es_descanso': False}
+            )
+        else:
+            # Sin turno ni descanso: eliminar asignación
+            AsignacionTurno.objects.filter(empleado_id=empleado_id, fecha=fecha).delete()
+
+        return JsonResponse({'status': 'ok'})
+    except Exception as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+@require_POST
+def guardar_rol_mensual(request):
+    """Guardar todo el rol mensual (bulk) via AJAX"""
+    try:
+        data = json.loads(request.body)
+        asignaciones = data.get('asignaciones', [])
+
+        for item in asignaciones:
+            empleado_id = item['empleado_id']
+            fecha = datetime.strptime(item['fecha'], '%Y-%m-%d').date()
+            turno_id = item.get('turno_id')
+            es_descanso = item.get('es_descanso', False)
+
+            if es_descanso:
+                AsignacionTurno.objects.update_or_create(
+                    empleado_id=empleado_id,
+                    fecha=fecha,
+                    defaults={'turno': None, 'es_descanso': True}
+                )
+            elif turno_id:
+                AsignacionTurno.objects.update_or_create(
+                    empleado_id=empleado_id,
+                    fecha=fecha,
+                    defaults={'turno_id': turno_id, 'es_descanso': False}
+                )
+            else:
+                AsignacionTurno.objects.filter(empleado_id=empleado_id, fecha=fecha).delete()
+
+        return JsonResponse({'status': 'ok', 'message': f'{len(asignaciones)} asignaciones guardadas.'})
+    except Exception as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=400)

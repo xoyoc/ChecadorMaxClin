@@ -1,6 +1,21 @@
 from rest_framework import serializers
-from .models import Horario
+from .models import Turno, Horario
 from empleados.serializers import EmpleadoListSerializer
+
+
+class TurnoSerializer(serializers.ModelSerializer):
+    horas_turno = serializers.ReadOnlyField()
+    horas_efectivas = serializers.ReadOnlyField()
+
+    class Meta:
+        model = Turno
+        fields = (
+            'id', 'nombre', 'hora_entrada', 'hora_salida',
+            'tolerancia_minutos', 'tiempo_break', 'activo',
+            'horas_turno', 'horas_efectivas',
+            'fecha_creacion', 'fecha_actualizacion'
+        )
+        read_only_fields = ('id', 'fecha_creacion', 'fecha_actualizacion')
 
 
 class HorarioSerializer(serializers.ModelSerializer):

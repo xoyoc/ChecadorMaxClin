@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import RegistroAsistencia
+from .models import RegistroAsistencia, ReporteDestinatario
 
 
 @admin.register(RegistroAsistencia)
@@ -32,3 +32,10 @@ class RegistroAsistenciaAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
     )
+
+
+@admin.register(ReporteDestinatario)
+class ReporteDestinatarioAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'email', 'tipo_reporte', 'activo')
+    list_filter = ('tipo_reporte', 'activo')
+    search_fields = ('nombre', 'email')

@@ -40,6 +40,17 @@ urlpatterns = [
     
     # Marcar asistencia
     path('marcar-asistencia/', views.marcar_asistencia_view, name='marcar_asistencia'),
+
+    # Turnos CRUD
+    path('turnos/', views.turnos_lista_view, name='turnos_lista'),
+    path('turnos/crear/', views.turno_crear_view, name='turno_crear'),
+    path('turnos/<int:turno_id>/editar/', views.turno_editar_view, name='turno_editar'),
+    path('turnos/<int:turno_id>/eliminar/', views.turno_eliminar_view, name='turno_eliminar'),
+
+    # Rol Mensual
+    path('rol-mensual/', views.rol_mensual_view, name='rol_mensual'),
+    path('api/guardar-asignacion/', views.guardar_asignacion_turno, name='guardar_asignacion'),
+    path('api/guardar-rol-mensual/', views.guardar_rol_mensual, name='guardar_rol_mensual'),
     
     # Página principal - Reconocimiento Facial
     path('', facial_recognition_page, name='home'),

@@ -2,12 +2,28 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from .models import Horario
+from .models import Turno, Horario
 from .serializers import (
+    TurnoSerializer,
     HorarioSerializer,
     HorarioCreateUpdateSerializer,
     HorarioBulkCreateSerializer
 )
+
+
+class TurnoViewSet(viewsets.ModelViewSet):
+    """ViewSet para CRUD de turnos"""
+    queryset = Turno.objects.all()
+    serializer_class = TurnoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        activo = self.request.query_params.get('activo', None)
+        if activo is not None:
+            activo_bool = activo.lower() in ['true', '1', 'yes']
+            queryset = queryset.filter(activo=activo_bool)
+        return queryset
 
 
 class HorarioViewSet(viewsets.ModelViewSet):

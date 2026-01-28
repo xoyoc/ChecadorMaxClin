@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
+    'django_crontab',
     # apps
     'authentication',
     'empleados',
@@ -205,7 +206,6 @@ if 'RENDER' in os.environ:
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
-    'https://checador-loginco-app-zd3ie.ondigitalocean.app',
     'https://checador-sq-app-7ssnh.ondigitalocean.app',
 ]
 
@@ -276,12 +276,15 @@ CORS_ALLOWED_ORIGINS = [
 CORS_ALLOW_CREDENTIALS = True
 
 # Configuración de Email
+# Puerto 2525 es una alternativa recomendada por SendGrid
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.sendgrid.net'
-EMAIL_PORT = 587
+EMAIL_PORT = 2525
 EMAIL_USE_TLS = True
+EMAIL_USE_SSL = False
 EMAIL_HOST_USER = 'apikey'
-EMAIL_HOST_PASSWORD = get_env('EMAIL_HOST_PASSWORD', default='SG.uZj2N8iCTn65ZDg8v4jg3g.CgNQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g7Dh_jQ65g')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD')  # Usar config() para leer del .env
+EMAIL_TIMEOUT = 10  # Timeout más corto para reintentos
 DEFAULT_FROM_EMAIL = 'Sistema de Checador <notificaciones@sqtransformaciones.com.mx>'
 # === CONFIGURACIÓN DE DIGITALOCEAN SPACES ===
 # Solo configurar si USE_SPACES está habilitado
@@ -336,3 +339,11 @@ FILE_UPLOAD_HANDLERS = [
 # Directorio específico para archivos temporales de reportes
 REPORTES_TEMP_DIR = 'reportes/temp'
 REPORTES_STORAGE_LOCATION = 'reportes'
+
+# === CRON JOBS ===
+CRONJOBS = [
+    # Reporte semanal: viernes a las 11:30 AM
+    ('30 11 * * 5', 'django.core.management.call_command', ['enviar_reporte_semanal', '--tipo', 'semanal']),
+    # Reporte mensual: día 28 a las 11:30 AM
+    ('30 11 28 * *', 'django.core.management.call_command', ['enviar_reporte_semanal', '--tipo', 'mensual']),
+]

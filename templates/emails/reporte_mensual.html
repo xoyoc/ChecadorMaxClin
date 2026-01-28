@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        body { font-family: Arial, sans-serif; color: #333; background: #f5f5f5; margin: 0; padding: 20px; }
+        .container { max-width: 700px; margin: 0 auto; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .header { background: #7c3aed; color: #fff; padding: 20px 30px; }
+        .header h1 { margin: 0; font-size: 22px; }
+        .header p { margin: 5px 0 0; opacity: 0.85; font-size: 14px; }
+        .body { padding: 30px; }
+        .stats-grid { display: flex; flex-wrap: wrap; gap: 15px; margin-bottom: 25px; }
+        .stat-card { flex: 1; min-width: 140px; background: #f9fafb; border-radius: 8px; padding: 15px; text-align: center; border: 1px solid #e5e7eb; }
+        .stat-value { font-size: 28px; font-weight: bold; color: #7c3aed; }
+        .stat-label { font-size: 12px; color: #6b7280; text-transform: uppercase; margin-top: 4px; }
+        .stat-card.warning .stat-value { color: #dc2626; }
+        .stat-card.success .stat-value { color: #16a34a; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th { background: #f3f4f6; padding: 10px; text-align: left; font-size: 12px; text-transform: uppercase; color: #6b7280; border-bottom: 2px solid #e5e7eb; }
+        td { padding: 8px 10px; border-bottom: 1px solid #f3f4f6; font-size: 13px; }
+        tr:hover { background: #f9fafb; }
+        .section-title { font-size: 16px; font-weight: bold; margin: 25px 0 10px; color: #374151; border-bottom: 2px solid #7c3aed; padding-bottom: 5px; }
+        .badge-green { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+        .footer { background: #f3f4f6; padding: 15px 30px; text-align: center; font-size: 12px; color: #9ca3af; }
+        .note { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 12px; margin-top: 20px; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Reporte Mensual de Asistencias</h1>
+            <p>{{ nombre_mes }} {{ inicio_mes|date:"Y" }} ({{ inicio_mes|date:"d/m" }} - {{ fin_mes|date:"d/m/Y" }})</p>
+        </div>
+        <div class="body">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value">{{ total_empleados }}</div>
+                    <div class="stat-label">Empleados Activos</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">{{ total_registros }}</div>
+                    <div class="stat-label">Asistencias</div>
+                </div>
+                <div class="stat-card {% if tasa_asistencia < 80 %}warning{% else %}success{% endif %}">
+                    <div class="stat-value">{{ tasa_asistencia }}%</div>
+                    <div class="stat-label">Tasa de Asistencia</div>
+                </div>
+                <div class="stat-card {% if total_retardos > 20 %}warning{% endif %}">
+                    <div class="stat-value">{{ total_retardos }}</div>
+                    <div class="stat-label">Retardos</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">{{ horas_totales }}</div>
+                    <div class="stat-label">Horas Totales</div>
+                </div>
+            </div>
+
+            {% if top_retardos %}
+            <div class="section-title">Top 10 - Empleados con Retardos</div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Codigo</th>
+                        <th>Nombre</th>
+                        <th>Retardos</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for emp in top_retardos %}
+                    <tr>
+                        <td>{{ emp.empleado__codigo_empleado }}</td>
+                        <td>{{ emp.empleado__user__first_name }} {{ emp.empleado__user__last_name }}</td>
+                        <td style="color: #dc2626; font-weight: bold;">{{ emp.total_retardos }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            {% if asistencia_perfecta %}
+            <div class="section-title">Asistencia Perfecta</div>
+            <p style="font-size: 13px; color: #6b7280;">Empleados sin retardos este mes:</p>
+            <p>
+                {% for emp in asistencia_perfecta %}
+                <span class="badge-green">{{ emp.nombre_completo }}</span>
+                {% endfor %}
+            </p>
+            {% endif %}
+
+            <div class="note">
+                <strong>Nota:</strong> Se adjunta archivo Excel con el detalle completo por empleado.
+            </div>
+        </div>
+        <div class="footer">
+            Sistema de Control de Asistencias - Reporte generado automaticamente
+        </div>
+    </div>
+</body>
+</html>

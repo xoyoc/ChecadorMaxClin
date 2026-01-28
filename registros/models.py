@@ -114,8 +114,61 @@ class RegistroAsistencia(models.Model):
     def __str__(self):
         return f"{self.empleado.codigo_empleado} - {self.fecha}"
 
+    def _obtener_turno_asignado(self):
+        """Busca el turno asignado: primero en AsignacionTurno, luego fallback a Horario"""
+        from horarios.models import AsignacionTurno
+        # 1. Buscar AsignacionTurno para empleado+fecha
+        try:
+            asignacion = AsignacionTurno.objects.select_related('turno').get(
+                empleado=self.empleado, fecha=self.fecha
+            )
+            if asignacion.es_descanso:
+                return None
+            return asignacion.turno
+        except AsignacionTurno.DoesNotExist:
+            pass
+
+        # 2. Fallback: buscar Horario con turno asociado
+        dia_semana = self.fecha.isoweekday()
+        try:
+            horario = self.empleado.horarios.select_related('turno').get(
+                dia_semana=dia_semana, activo=True
+            )
+            return horario.turno
+        except Exception:
+            return None
+
+    def _obtener_tiempo_break(self):
+        """Obtiene el tiempo de break en minutos del turno asignado"""
+        turno = self._obtener_turno_asignado()
+        if turno:
+            return turno.tiempo_break
+        return 0
+
+    def _obtener_horario_esperado(self):
+        """Obtiene hora de entrada y tolerancia esperada: primero AsignacionTurno, luego Horario"""
+        from horarios.models import AsignacionTurno
+        # 1. Buscar AsignacionTurno
+        try:
+            asignacion = AsignacionTurno.objects.select_related('turno').get(
+                empleado=self.empleado, fecha=self.fecha
+            )
+            if asignacion.es_descanso or not asignacion.turno:
+                return None, None
+            return asignacion.turno.hora_entrada, asignacion.turno.tolerancia_minutos
+        except AsignacionTurno.DoesNotExist:
+            pass
+
+        # 2. Fallback: Horario por día de semana
+        dia_semana = self.fecha.isoweekday()
+        try:
+            horario = self.empleado.horarios.get(dia_semana=dia_semana, activo=True)
+            return horario.hora_entrada, horario.tolerancia_minutos
+        except Exception:
+            return None, None
+
     def calcular_horas_trabajadas(self):
-        """Calcula las horas trabajadas si hay entrada y salida"""
+        """Calcula las horas trabajadas si hay entrada y salida, restando break"""
         if self.hora_entrada and self.hora_salida:
             entrada = datetime.combine(self.fecha, self.hora_entrada)
             salida = datetime.combine(self.fecha, self.hora_salida)
@@ -125,27 +178,32 @@ class RegistroAsistencia(models.Model):
                 salida += timedelta(days=1)
 
             diferencia = salida - entrada
-            self.horas_trabajadas = diferencia.total_seconds() / 3600
+            horas = diferencia.total_seconds() / 3600
+
+            # Restar tiempo de break
+            tiempo_break = self._obtener_tiempo_break()
+            if tiempo_break > 0:
+                horas -= tiempo_break / 60
+
+            self.horas_trabajadas = max(horas, 0)
             return self.horas_trabajadas
         return 0
 
     def verificar_retardo(self):
-        """Verifica si el empleado llegó tarde según su horario"""
+        """Verifica si el empleado llegó tarde según su horario asignado"""
         if not self.hora_entrada:
             return False
 
-        # Obtener el horario del día
-        dia_semana = self.fecha.isoweekday()
-        try:
-            horario = self.empleado.horarios.get(dia_semana=dia_semana, activo=True)
-            entrada_esperada = datetime.combine(self.fecha, horario.hora_entrada)
-            entrada_real = datetime.combine(self.fecha, self.hora_entrada)
-            tolerancia = timedelta(minutes=horario.tolerancia_minutos)
-
-            self.retardo = entrada_real > (entrada_esperada + tolerancia)
-            return self.retardo
-        except:
+        hora_esperada, tolerancia_min = self._obtener_horario_esperado()
+        if hora_esperada is None:
             return False
+
+        entrada_esperada = datetime.combine(self.fecha, hora_esperada)
+        entrada_real = datetime.combine(self.fecha, self.hora_entrada)
+        tolerancia = timedelta(minutes=tolerancia_min or 10)
+
+        self.retardo = entrada_real > (entrada_esperada + tolerancia)
+        return self.retardo
 
     def save(self, *args, **kwargs):
         """Override save para calcular campos automáticamente"""
@@ -168,3 +226,33 @@ class RegistroAsistencia(models.Model):
             minutos = int((self.horas_trabajadas - horas) * 60)
             return f"{horas}h {minutos}m"
         return "0h 0m"
+
+
+class ReporteDestinatario(models.Model):
+    """Modelo para configurar destinatarios de reportes automáticos"""
+
+    TIPO_REPORTE_CHOICES = [
+        ('semanal', 'Semanal'),
+        ('mensual', 'Mensual'),
+        ('ambos', 'Ambos'),
+    ]
+
+    nombre = models.CharField(max_length=100, verbose_name='Nombre')
+    email = models.EmailField(verbose_name='Correo Electrónico')
+    tipo_reporte = models.CharField(
+        max_length=10,
+        choices=TIPO_REPORTE_CHOICES,
+        default='ambos',
+        verbose_name='Tipo de Reporte'
+    )
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Destinatario de Reporte'
+        verbose_name_plural = 'Destinatarios de Reportes'
+        ordering = ['nombre']
+
+    def __str__(self):
+        return f"{self.nombre} ({self.email}) - {self.get_tipo_reporte_display()}"
