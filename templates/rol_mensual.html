@@ -6,15 +6,13 @@
 <style>
     .grid-table { font-size: 0.75rem; }
     .grid-table th, .grid-table td { padding: 4px 6px; text-align: center; min-width: 50px; }
-    .grid-table .emp-name { text-align: left; min-width: 160px; position: sticky; left: 0; background: white; z-index: 1; }
-    .grid-table thead th { position: sticky; top: 0; z-index: 2; }
+    .grid-table .emp-name { text-align: left; min-width: 160px; position: sticky; left: 0; background: white; z-index: 1; box-shadow: 2px 0 4px rgba(0,0,0,0.05); }
+    .grid-table thead th { position: sticky; top: 0; z-index: 2; background: #f9fafb; }
     .grid-table thead th.emp-name { z-index: 3; }
-    .turno-select { width: 48px; font-size: 0.65rem; padding: 1px; border: 1px solid #ddd; border-radius: 3px; cursor: pointer; }
+    .turno-select { width: 48px; font-size: 0.65rem; padding: 2px; border: 1px solid #ddd; border-radius: 3px; cursor: pointer; transition: all 0.2s; }
+    .turno-select:hover { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1); }
+    .turno-select:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2); }
     .turno-select.descanso { background-color: #fef3c7; }
-    .turno-select.matutino { background-color: #dbeafe; }
-    .turno-select.vespertino { background-color: #fce7f3; }
-    .turno-select.nocturno { background-color: #e0e7ff; }
-    .turno-select.mixto { background-color: #d1fae5; }
     .turno-select.assigned { font-weight: bold; }
     
     /* Colores para días de la semana */
@@ -30,18 +28,126 @@
     .dia-header { font-size: 0.7rem; line-height: 1.2; }
     .dia-numero { font-weight: bold; display: block; }
     .dia-nombre { font-weight: normal; font-size: 0.65rem; color: #4b5563; display: block; }
+    
+    /* Modal overlay */
+    .modal-overlay { 
+        position: fixed; 
+        inset: 0; 
+        background-color: rgba(0, 0, 0, 0.5); 
+        z-index: 50; 
+        display: flex; 
+        align-items: center; 
+        justify-content: center;
+        animation: fadeIn 0.2s ease-out;
+    }
+    
+    /* Modal content */
+    .modal-content {
+        background: white;
+        border-radius: 0.5rem;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        max-width: 28rem;
+        width: 90%;
+        animation: slideUp 0.3s ease-out;
+    }
+    
+    /* Loading spinner */
+    .spinner {
+        border: 3px solid #f3f4f6;
+        border-top: 3px solid #3b82f6;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 0.8s linear infinite;
+    }
+    
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+    
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+    
+    @keyframes slideUp {
+        from { transform: translateY(20px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+    }
+    
+    /* Button loading state */
+    .btn-loading {
+        position: relative;
+        pointer-events: none;
+        opacity: 0.7;
+    }
+    
+    .btn-loading::after {
+        content: '';
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        top: 50%;
+        right: 0.75rem;
+        margin-top: -8px;
+        border: 2px solid transparent;
+        border-top-color: white;
+        border-radius: 50%;
+        animation: spin 0.6s linear infinite;
+    }
+    
+    /* Tooltip */
+    .tooltip {
+        position: relative;
+        display: inline-block;
+    }
+    
+    .tooltip .tooltiptext {
+        visibility: hidden;
+        width: 200px;
+        background-color: #1f2937;
+        color: #fff;
+        text-align: center;
+        border-radius: 6px;
+        padding: 8px;
+        position: absolute;
+        z-index: 1;
+        bottom: 125%;
+        left: 50%;
+        margin-left: -100px;
+        opacity: 0;
+        transition: opacity 0.3s;
+        font-size: 0.75rem;
+    }
+    
+    .tooltip:hover .tooltiptext {
+        visibility: visible;
+        opacity: 1;
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="mb-4">
     <div class="flex justify-between items-center mb-4">
-        <h1 class="text-2xl font-bold text-gray-800">
-            <i class="fas fa-calendar-alt mr-2"></i>Rol Mensual
-        </h1>
-        <button onclick="guardarTodo()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-md">
-            <i class="fas fa-save mr-1"></i>Guardar Rol
-        </button>
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800">
+                <i class="fas fa-calendar-alt mr-2"></i>Rol Mensual
+            </h1>
+            <p class="text-sm text-gray-600 mt-1">Gestiona las asignaciones de turnos del mes</p>
+        </div>
+        <div class="flex gap-2">
+            <div class="tooltip">
+                <button onclick="limpiarRol()" class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-md transition duration-200">
+                    <i class="fas fa-eraser mr-1"></i>Limpiar
+                </button>
+                <span class="tooltiptext">Limpiar todas las asignaciones del mes</span>
+            </div>
+            <button id="btnGuardar" onclick="guardarTodo()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-md transition duration-200 shadow-sm">
+                <i class="fas fa-save mr-1"></i>Guardar Rol
+            </button>
+        </div>
     </div>
 
     <!-- Navegación mes -->
@@ -76,17 +182,41 @@
         <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm">Filtrar</button>
     </form>
 
-    <!-- Leyenda -->
-    <div class="flex gap-3 mb-3 text-xs">
-        {% for turno in turnos %}
-        <span class="px-2 py-1 rounded turno-select {{ turno.nombre|lower }}">{{ turno.nombre|truncatechars:3 }} = {{ turno.nombre }}</span>
-        {% endfor %}
-        <span class="px-2 py-1 rounded bg-yellow-100">D = Descanso</span>
+    <!-- Leyenda y ayuda -->
+    <div class="bg-white p-3 rounded-lg shadow-sm mb-4">
+        <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold text-gray-700"><i class="fas fa-info-circle mr-1"></i>Leyenda de Turnos</h3>
+            <span class="text-xs text-gray-500">Click en cada celda para asignar</span>
+        </div>
+        <div class="flex flex-wrap gap-2 text-xs">
+            {% for turno in turnos %}
+            <span class="px-3 py-2 rounded-md border-2 font-medium shadow-sm turno-leyenda" data-turno-id="{{ turno.id }}">
+                <i class="fas fa-clock mr-1"></i>{{ turno.nombre|truncatechars:3 }} = {{ turno.nombre }}
+            </span>
+            {% endfor %}
+            <span class="px-3 py-2 rounded-md bg-yellow-100 border-2 border-yellow-400 font-medium shadow-sm">
+                <i class="fas fa-bed mr-1"></i>D = Descanso
+            </span>
+        </div>
+        
+        <!-- Leyenda de días de la semana -->
+        <div class="mt-3 pt-3 border-t border-gray-200">
+            <h3 class="text-sm font-semibold text-gray-700 mb-2"><i class="fas fa-palette mr-1"></i>Colores por Día</h3>
+            <div class="flex flex-wrap gap-2 text-xs">
+                <span class="px-2 py-1 rounded dia-domingo border border-gray-300">Dom</span>
+                <span class="px-2 py-1 rounded dia-lunes border border-gray-300">Lun</span>
+                <span class="px-2 py-1 rounded dia-martes border border-gray-300">Mar</span>
+                <span class="px-2 py-1 rounded dia-miercoles border border-gray-300">Mié</span>
+                <span class="px-2 py-1 rounded dia-jueves border border-gray-300">Jue</span>
+                <span class="px-2 py-1 rounded dia-viernes border border-gray-300">Vie</span>
+                <span class="px-2 py-1 rounded dia-sabado border border-gray-300">Sáb</span>
+            </div>
+        </div>
     </div>
 </div>
 
-<!-- Grid -->
-<div class="bg-white shadow-md rounded-lg overflow-auto" style="max-height: 70vh;">
+<!-- Grid con indicador de carga -->
+<div id="gridContainer" class="bg-white shadow-md rounded-lg overflow-auto" style="max-height: 70vh;">
     <table class="grid-table w-full border-collapse">
         <thead class="bg-gray-50">
             <tr>
@@ -131,7 +261,25 @@
     </table>
 </div>
 
-<div id="status-msg" class="mt-3 text-sm text-gray-600 hidden"></div>
+<!-- Modal de confirmación/error -->
+<div id="modal" class="modal-overlay hidden">
+    <div class="modal-content">
+        <div class="p-6">
+            <div id="modalIcon" class="mx-auto flex items-center justify-center h-12 w-12 rounded-full mb-4"></div>
+            <h3 id="modalTitle" class="text-lg font-medium text-gray-900 text-center mb-2"></h3>
+            <p id="modalMessage" class="text-sm text-gray-500 text-center mb-4"></p>
+            <div id="modalButtons" class="flex gap-3 justify-center"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Indicador de cambios sin guardar -->
+<div id="unsavedIndicator" class="hidden fixed bottom-4 right-4 bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-3 rounded shadow-lg">
+    <div class="flex items-center">
+        <i class="fas fa-exclamation-triangle mr-2"></i>
+        <span class="text-sm">Hay cambios sin guardar</span>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -144,27 +292,107 @@ const CSRF_TOKEN = '{{ csrf_token }}';
 const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const DIAS_SEMANA_CLASE = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 
-// Color coding
-const TURNO_COLORS = {
-    {% for turno in turnos %}
-    '{{ turno.id }}': '{{ turno.nombre|lower }}',
-    {% endfor %}
-};
+// Paleta de colores para turnos (bg, border, text)
+const COLOR_PALETTE = [
+    { bg: '#dbeafe', border: '#3b82f6', text: '#1e40af' },   // Azul
+    { bg: '#fce7f3', border: '#ec4899', text: '#9f1239' },   // Rosa
+    { bg: '#e0e7ff', border: '#6366f1', text: '#3730a3' },   // Índigo
+    { bg: '#d1fae5', border: '#10b981', text: '#065f46' },   // Verde
+    { bg: '#fef3c7', border: '#f59e0b', text: '#92400e' },   // Ámbar
+    { bg: '#e0f2fe', border: '#0ea5e9', text: '#075985' },   // Cyan
+    { bg: '#f3e8ff', border: '#a855f7', text: '#6b21a8' },   // Púrpura
+    { bg: '#fecdd3', border: '#f43f5e', text: '#9f1239' },   // Rojo claro
+    { bg: '#ccfbf1', border: '#14b8a6', text: '#115e59' },   // Teal
+    { bg: '#fef08a', border: '#eab308', text: '#713f12' },   // Amarillo
+];
+
+// Mapa de turnos con sus IDs y colores asignados
+const TURNOS_MAP = new Map();
+{% for turno in turnos %}
+TURNOS_MAP.set('{{ turno.id }}', {{ forloop.counter0 }});
+{% endfor %}
+
+// Estado de cambios
+let hasUnsavedChanges = false;
 
 function onCeldaChange(select) {
     // Update styling
     select.className = 'turno-select w-full';
+    
     if (select.value === 'D') {
         select.classList.add('descanso');
-    } else if (select.value && TURNO_COLORS[select.value]) {
-        select.classList.add(TURNO_COLORS[select.value]);
-    }
-    if (select.value) {
+    } else if (select.value) {
+        // Aplicar color dinámico basado en ID del turno
+        const colorIndex = TURNOS_MAP.get(select.value);
+        if (colorIndex !== undefined) {
+            const colors = COLOR_PALETTE[colorIndex % COLOR_PALETTE.length];
+            select.style.backgroundColor = colors.bg;
+            select.style.borderColor = colors.border;
+            select.style.color = colors.text;
+        }
         select.classList.add('assigned');
+    } else {
+        // Sin asignación, restaurar estilo por defecto
+        select.style.backgroundColor = '';
+        select.style.borderColor = '';
+        select.style.color = '';
     }
+    
+    // Marcar cambios sin guardar
+    hasUnsavedChanges = true;
+    document.getElementById('unsavedIndicator').classList.remove('hidden');
+}
+
+function showModal(type, title, message, buttons = []) {
+    const modal = document.getElementById('modal');
+    const modalIcon = document.getElementById('modalIcon');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalMessage = document.getElementById('modalMessage');
+    const modalButtons = document.getElementById('modalButtons');
+    
+    // Configurar icono según tipo
+    modalIcon.innerHTML = '';
+    if (type === 'success') {
+        modalIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 mb-4';
+        modalIcon.innerHTML = '<i class="fas fa-check text-green-600 text-2xl"></i>';
+    } else if (type === 'error') {
+        modalIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100 mb-4';
+        modalIcon.innerHTML = '<i class="fas fa-times text-red-600 text-2xl"></i>';
+    } else if (type === 'loading') {
+        modalIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 mb-4';
+        modalIcon.innerHTML = '<div class="spinner"></div>';
+    } else if (type === 'warning') {
+        modalIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-yellow-100 mb-4';
+        modalIcon.innerHTML = '<i class="fas fa-exclamation-triangle text-yellow-600 text-2xl"></i>';
+    }
+    
+    modalTitle.textContent = title;
+    modalMessage.textContent = message;
+    
+    // Configurar botones
+    modalButtons.innerHTML = '';
+    buttons.forEach(btn => {
+        const button = document.createElement('button');
+        button.textContent = btn.text;
+        button.className = btn.className || 'px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-md transition duration-200';
+        button.onclick = btn.onClick;
+        modalButtons.appendChild(button);
+    });
+    
+    modal.classList.remove('hidden');
+}
+
+function hideModal() {
+    document.getElementById('modal').classList.add('hidden');
 }
 
 function guardarTodo() {
+    const btnGuardar = document.getElementById('btnGuardar');
+    btnGuardar.classList.add('btn-loading');
+    btnGuardar.disabled = true;
+    
+    showModal('loading', 'Guardando...', 'Por favor espera mientras se guarda el rol mensual.');
+    
     const selects = document.querySelectorAll('.turno-select');
     const asignaciones = [];
 
@@ -185,10 +413,6 @@ function guardarTodo() {
         }
     });
 
-    const statusMsg = document.getElementById('status-msg');
-    statusMsg.textContent = 'Guardando...';
-    statusMsg.classList.remove('hidden');
-
     fetch('{% url "guardar_rol_mensual" %}', {
         method: 'POST',
         headers: {
@@ -199,19 +423,70 @@ function guardarTodo() {
     })
     .then(resp => resp.json())
     .then(data => {
+        btnGuardar.classList.remove('btn-loading');
+        btnGuardar.disabled = false;
+        
         if (data.status === 'ok') {
-            statusMsg.textContent = 'Rol guardado exitosamente.';
-            statusMsg.className = 'mt-3 text-sm text-green-600';
+            hasUnsavedChanges = false;
+            document.getElementById('unsavedIndicator').classList.add('hidden');
+            
+            showModal('success', '¡Éxito!', data.message || 'El rol mensual se guardó correctamente.', [
+                {
+                    text: 'Aceptar',
+                    className: 'px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md transition duration-200',
+                    onClick: hideModal
+                }
+            ]);
         } else {
-            statusMsg.textContent = 'Error: ' + data.message;
-            statusMsg.className = 'mt-3 text-sm text-red-600';
+            showModal('error', 'Error', data.message || 'Ocurrió un error al guardar el rol.', [
+                {
+                    text: 'Cerrar',
+                    className: 'px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition duration-200',
+                    onClick: hideModal
+                }
+            ]);
         }
-        setTimeout(() => statusMsg.classList.add('hidden'), 3000);
     })
     .catch(err => {
-        statusMsg.textContent = 'Error de conexion: ' + err;
-        statusMsg.className = 'mt-3 text-sm text-red-600';
+        btnGuardar.classList.remove('btn-loading');
+        btnGuardar.disabled = false;
+        
+        showModal('error', 'Error de Conexión', 'No se pudo conectar con el servidor. Por favor verifica tu conexión.', [
+            {
+                text: 'Cerrar',
+                className: 'px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition duration-200',
+                onClick: hideModal
+            }
+        ]);
     });
+}
+
+function limpiarRol() {
+    showModal('warning', '¿Estás seguro?', 'Esta acción limpiará todas las asignaciones del mes actual. Esta acción no se puede deshacer.', [
+        {
+            text: 'Cancelar',
+            className: 'px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-md transition duration-200',
+            onClick: hideModal
+        },
+        {
+            text: 'Limpiar',
+            className: 'px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition duration-200',
+            onClick: function() {
+                document.querySelectorAll('.turno-select').forEach(sel => {
+                    sel.value = '';
+                    onCeldaChange(sel);
+                });
+                hideModal();
+                showModal('success', 'Listo', 'Se han limpiado todas las asignaciones. Recuerda guardar los cambios.', [
+                    {
+                        text: 'Aceptar',
+                        className: 'px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md transition duration-200',
+                        onClick: hideModal
+                    }
+                ]);
+            }
+        }
+    ]);
 }
 
 // Función para obtener día de la semana
@@ -249,10 +524,41 @@ function aplicarDiasYColores() {
     });
 }
 
+// Aplicar colores a las leyendas de turnos basado en ID
+function aplicarColoresLeyendaTurnos() {
+    const leyendas = document.querySelectorAll('.turno-leyenda');
+    leyendas.forEach(leyenda => {
+        const turnoId = leyenda.dataset.turnoId;
+        if (turnoId) {
+            const colorIndex = TURNOS_MAP.get(turnoId);
+            if (colorIndex !== undefined) {
+                const colors = COLOR_PALETTE[colorIndex % COLOR_PALETTE.length];
+                leyenda.style.backgroundColor = colors.bg;
+                leyenda.style.borderColor = colors.border;
+                leyenda.style.color = colors.text;
+            }
+        }
+    });
+}
+
+// Prevenir salir sin guardar
+window.addEventListener('beforeunload', function(e) {
+    if (hasUnsavedChanges) {
+        e.preventDefault();
+        e.returnValue = '';
+        return '';
+    }
+});
+
 // Apply initial colors
 document.addEventListener('DOMContentLoaded', function() {
     aplicarDiasYColores();
+    aplicarColoresLeyendaTurnos();
     document.querySelectorAll('.turno-select').forEach(onCeldaChange);
+    
+    // Reset unsaved changes after initial load
+    hasUnsavedChanges = false;
+    document.getElementById('unsavedIndicator').classList.add('hidden');
 });
 </script>
 {% endblock %}
