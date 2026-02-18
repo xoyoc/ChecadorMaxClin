@@ -15,6 +15,7 @@
         .stat-label { font-size: 12px; color: #6b7280; text-transform: uppercase; margin-top: 4px; }
         .stat-card.warning .stat-value { color: #dc2626; }
         .stat-card.success .stat-value { color: #16a34a; }
+        .stat-card.orange .stat-value { color: #ea580c; }
         table { width: 100%; border-collapse: collapse; margin-top: 15px; }
         th { background: #f3f4f6; padding: 10px; text-align: left; font-size: 12px; text-transform: uppercase; color: #6b7280; border-bottom: 2px solid #e5e7eb; }
         td { padding: 8px 10px; border-bottom: 1px solid #f3f4f6; font-size: 13px; }
@@ -44,6 +45,10 @@
                 <div class="stat-card {% if tasa_asistencia < 80 %}warning{% else %}success{% endif %}">
                     <div class="stat-value">{{ tasa_asistencia }}%</div>
                     <div class="stat-label">Tasa de Asistencia</div>
+                </div>
+                <div class="stat-card {% if total_faltas > 0 %}orange{% endif %}">
+                    <div class="stat-value">{{ total_faltas|default:0 }}</div>
+                    <div class="stat-label">Faltas</div>
                 </div>
                 <div class="stat-card {% if total_retardos > 20 %}warning{% endif %}">
                     <div class="stat-value">{{ total_retardos }}</div>
@@ -79,7 +84,7 @@
 
             {% if asistencia_perfecta %}
             <div class="section-title">Asistencia Perfecta</div>
-            <p style="font-size: 13px; color: #6b7280;">Empleados sin retardos este mes:</p>
+            <p style="font-size: 13px; color: #6b7280;">Empleados sin retardos ni faltas este mes:</p>
             <p>
                 {% for emp in asistencia_perfecta %}
                 <span class="badge-green">{{ emp.nombre_completo }}</span>

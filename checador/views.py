@@ -12,7 +12,56 @@ import calendar
 import json
 from empleados.models import Empleado
 from registros.models import RegistroAsistencia
-from horarios.models import Turno, AsignacionTurno
+from horarios.models import Turno, AsignacionTurno, Horario
+
+
+def calcular_faltas(empleado, fecha_inicio, fecha_fin):
+    """
+    Calcula las faltas de un empleado en un período.
+    Una falta ocurre cuando:
+    - Hay una AsignacionTurno con turno asignado (no es descanso)
+    - No existe RegistroAsistencia con hora_entrada para esa fecha
+    """
+    # Obtener días con turno asignado (no descanso)
+    asignaciones = AsignacionTurno.objects.filter(
+        empleado=empleado,
+        fecha__gte=fecha_inicio,
+        fecha__lte=fecha_fin,
+        es_descanso=False,
+        turno__isnull=False
+    ).values_list('fecha', flat=True)
+    
+    # Obtener días con registro de entrada
+    registros = RegistroAsistencia.objects.filter(
+        empleado=empleado,
+        fecha__gte=fecha_inicio,
+        fecha__lte=fecha_fin,
+        hora_entrada__isnull=False
+    ).values_list('fecha', flat=True)
+    
+    fechas_con_turno = set(asignaciones)
+    fechas_con_registro = set(registros)
+    
+    # Faltas = días con turno pero sin registro de entrada
+    faltas = fechas_con_turno - fechas_con_registro
+    
+    return len(faltas)
+
+
+def calcular_faltas_periodo(empleados, fecha_inicio, fecha_fin):
+    """
+    Calcula el total de faltas para un conjunto de empleados en un período.
+    Retorna el total de faltas y un diccionario con faltas por empleado.
+    """
+    total_faltas = 0
+    faltas_por_empleado = {}
+    
+    for empleado in empleados:
+        faltas = calcular_faltas(empleado, fecha_inicio, fecha_fin)
+        faltas_por_empleado[empleado.id] = faltas
+        total_faltas += faltas
+    
+    return total_faltas, faltas_por_empleado
 
 
 def login_view(request):
@@ -142,6 +191,9 @@ def dashboard_view(request):
         context['dias_trabajados'] = registros_mes.filter(hora_entrada__isnull=False).count()
         context['retardos_mes'] = registros_mes.filter(retardo=True).count()
         context['horas_totales'] = sum([r.horas_trabajadas for r in registros_mes])
+        
+        # Calcular faltas del mes basado en el rol
+        context['faltas_mes'] = calcular_faltas(empleado, primer_dia_mes, hoy)
         
         # Últimos 7 registros
         context['ultimos_registros'] = RegistroAsistencia.objects.filter(
@@ -290,15 +342,27 @@ def registros_lista_view(request):
     if empleado_id:
         registros = registros.filter(empleado_id=empleado_id)
     
+    # Calcular faltas del período basado en el rol
+    empleados = Empleado.objects.filter(activo=True).order_by('codigo_empleado')
+    
+    # Si hay un empleado específico seleccionado, calcular solo sus faltas
+    if empleado_id:
+        try:
+            emp = Empleado.objects.get(pk=empleado_id)
+            total_faltas = calcular_faltas(emp, fecha_inicio, fecha_fin)
+        except Empleado.DoesNotExist:
+            total_faltas = 0
+    else:
+        total_faltas, _ = calcular_faltas_periodo(empleados, fecha_inicio, fecha_fin)
+    
     # Estadísticas
     stats = {
         'total_registros': registros.count(),
         'retardos': registros.filter(retardo=True).count(),
         'horas_totales': sum([r.horas_trabajadas for r in registros]),
         'registros_completos': registros.filter(hora_entrada__isnull=False, hora_salida__isnull=False).count(),
+        'faltas': total_faltas,
     }
-    
-    empleados = Empleado.objects.filter(activo=True).order_by('codigo_empleado')
     
     context = {
         'registros': registros.order_by('-fecha', '-hora_entrada'),

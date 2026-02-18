@@ -2,6 +2,70 @@
 
 {% block title %}Registros de Asistencia - Sistema de Asistencias{% endblock %}
 
+{% block extra_css %}
+<style>
+    .foto-thumbnail {
+        width: 40px;
+        height: 40px;
+        object-fit: cover;
+        cursor: pointer;
+        transition: transform 0.2s;
+    }
+    .foto-thumbnail:hover {
+        transform: scale(1.1);
+    }
+    .modal-overlay {
+        position: fixed;
+        inset: 0;
+        background-color: rgba(0, 0, 0, 0.8);
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        animation: fadeIn 0.2s ease-out;
+    }
+    .modal-content {
+        background: white;
+        border-radius: 0.5rem;
+        max-width: 90vw;
+        max-height: 90vh;
+        position: relative;
+        animation: zoomIn 0.3s ease-out;
+    }
+    .modal-image {
+        max-width: 100%;
+        max-height: 80vh;
+        display: block;
+    }
+    .close-modal {
+        position: absolute;
+        top: -12px;
+        right: -12px;
+        background: white;
+        border-radius: 50%;
+        width: 32px;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        transition: background 0.2s;
+    }
+    .close-modal:hover {
+        background: #fee;
+    }
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+    @keyframes zoomIn {
+        from { transform: scale(0.8); opacity: 0; }
+        to { transform: scale(1); opacity: 1; }
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="space-y-6">
     <!-- Header -->
@@ -10,10 +74,14 @@
     </h1>
 
     <!-- Stats Cards -->
-    <div class="grid md:grid-cols-4 gap-4">
+    <div class="grid md:grid-cols-5 gap-4">
         <div class="bg-white rounded-lg shadow-md p-4">
             <p class="text-gray-600 text-sm">Total Registros</p>
             <p class="text-2xl font-bold text-gray-800 mt-1">{{ stats.total_registros }}</p>
+        </div>
+        <div class="bg-white rounded-lg shadow-md p-4">
+            <p class="text-gray-600 text-sm">Faltas</p>
+            <p class="text-2xl font-bold {% if stats.faltas > 0 %}text-orange-600{% else %}text-gray-800{% endif %} mt-1">{{ stats.faltas|default:0 }}</p>
         </div>
         <div class="bg-white rounded-lg shadow-md p-4">
             <p class="text-gray-600 text-sm">Retardos</p>
@@ -87,6 +155,7 @@
                         <th class="px-6 py-3 text-left text-sm font-semibold text-gray-700">Salida</th>
                         <th class="px-6 py-3 text-left text-sm font-semibold text-gray-700">Horas</th>
                         <th class="px-6 py-3 text-left text-sm font-semibold text-gray-700">Estado</th>
+                        <th class="px-6 py-3 text-left text-sm font-semibold text-gray-700">Foto</th>
                         <th class="px-6 py-3 text-left text-sm font-semibold text-gray-700">Reconocimiento</th>
                     </tr>
                 </thead>
@@ -127,16 +196,42 @@
                                 {% endif %}
                             </td>
                             <td class="px-6 py-4 text-sm">
+                                {% if registro.foto_registro %}
+                                    <img 
+                                        src="{{ registro.foto_registro.url }}" 
+                                        alt="Foto de registro"
+                                        class="foto-thumbnail rounded-lg border-2 border-gray-300 hover:border-blue-500"
+                                        onclick="mostrarImagen('{{ registro.foto_registro.url }}', '{{ registro.empleado.nombre_completo }}', '{{ registro.fecha|date:"d/m/Y" }}', '{{ registro.hora_entrada|time:"H:i" }}')"
+                                        title="Click para ampliar"
+                                    />
+                                {% else %}
+                                    <span class="text-gray-400 text-xs">
+                                        <i class="fas fa-image-slash"></i>
+                                    </span>
+                                {% endif %}
+                            </td>
+                            <td class="px-6 py-4 text-sm">
                                 {% if registro.reconocimiento_facial %}
-                                    <span class="text-blue-600" title="Confianza: {{ registro.confianza_reconocimiento|floatformat:1 }}%">
-                                        <i class="fas fa-camera"></i>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-blue-600" title="Reconocimiento facial exitoso">
+                                            <i class="fas fa-camera"></i>
+                                        </span>
+                                        {% if registro.confianza_reconocimiento %}
+                                            <span class="text-xs text-gray-600">
+                                                {{ registro.confianza_reconocimiento|floatformat:1 }}%
+                                            </span>
+                                        {% endif %}
+                                    </div>
+                                {% else %}
+                                    <span class="text-gray-400 text-xs">
+                                        <i class="fas fa-times-circle"></i> Manual
                                     </span>
                                 {% endif %}
                             </td>
                         </tr>
                     {% empty %}
                         <tr>
-                            <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="8" class="px-6 py-8 text-center text-gray-500">
                                 <i class="fas fa-list text-4xl mb-2"></i>
                                 <p>No se encontraron registros</p>
                             </td>
@@ -147,4 +242,50 @@
         </div>
     </div>
 </div>
+
+<!-- Modal para mostrar imagen ampliada -->
+<div id="imageModal" class="modal-overlay hidden" onclick="cerrarModal()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <div class="close-modal" onclick="cerrarModal()">
+            <i class="fas fa-times text-red-600"></i>
+        </div>
+        <div class="p-4">
+            <div class="mb-3">
+                <h3 id="modalEmpleado" class="text-lg font-bold text-gray-800"></h3>
+                <p id="modalFecha" class="text-sm text-gray-600"></p>
+            </div>
+            <img id="modalImage" src="" alt="Foto de registro" class="modal-image rounded-lg" />
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function mostrarImagen(url, empleado, fecha, hora) {
+    const modal = document.getElementById('imageModal');
+    const modalImage = document.getElementById('modalImage');
+    const modalEmpleado = document.getElementById('modalEmpleado');
+    const modalFecha = document.getElementById('modalFecha');
+    
+    modalImage.src = url;
+    modalEmpleado.textContent = empleado;
+    modalFecha.textContent = `Fecha: ${fecha} - Hora: ${hora}`;
+    
+    modal.classList.remove('hidden');
+}
+
+function cerrarModal() {
+    const modal = document.getElementById('imageModal');
+    modal.classList.add('hidden');
+}
+
+// Cerrar modal con tecla Escape
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        cerrarModal();
+    }
+});
+</script>
 {% endblock %}

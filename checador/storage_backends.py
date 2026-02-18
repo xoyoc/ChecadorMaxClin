@@ -1,7 +1,8 @@
 import os
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.utils import timezone
-from storages.backends.s3boto3 import S3Boto3Storage
+from decouple import config
 from zoneinfo import ZoneInfo
 import logging
 
@@ -10,75 +11,113 @@ logger = logging.getLogger(__name__)
 # Zona horaria de México
 MEXICO_TZ = ZoneInfo('America/Mexico_City')
 
+# Detectar si usar Spaces o almacenamiento local
+USE_SPACES = config('USE_SPACES', default=False, cast=bool)
+
 
 def ahora_mexico():
     """Retorna datetime actual en zona horaria de México"""
     return timezone.now().astimezone(MEXICO_TZ)
 
-class StaticStorage(S3Boto3Storage):
-    """Storage personalizado para archivos estáticos"""
-    location = 'static'
-    default_acl = 'public-read'
-    file_overwrite = True  # Los archivos estáticos pueden sobreescribirse
-    
-    def __init__(self, *args, **kwargs):
-        kwargs['custom_domain'] = getattr(settings, 'AWS_S3_CUSTOM_DOMAIN', None)
-        super().__init__(*args, **kwargs)
-        logger.info("💫 StaticStorage inicializado para DigitalOcean Spaces")
 
-class MediaStorage(S3Boto3Storage):
-    """Storage personalizado para archivos media (fotos de tickets)"""
-    location = 'media'
-    default_acl = 'public-read'
-    file_overwrite = False  # No sobreescribir archivos media
-    
-    def __init__(self, *args, **kwargs):
-        kwargs['custom_domain'] = getattr(settings, 'AWS_S3_CUSTOM_DOMAIN', None)
-        super().__init__(*args, **kwargs)
-        logger.info("📸 MediaStorage inicializado para DigitalOcean Spaces")
-    
-    def _save(self, name, content):
-        """Personaliza el guardado de archivos media"""
-        # Agregar timestamp para evitar colisiones
-        import os
+if USE_SPACES:
+    from storages.backends.s3boto3 import S3Boto3Storage
 
-        # Separar nombre y extensión
-        base_name, ext = os.path.splitext(name)
+    class StaticStorage(S3Boto3Storage):
+        """Storage personalizado para archivos estáticos"""
+        location = 'static'
+        default_acl = 'public-read'
+        file_overwrite = True
 
-        # Agregar timestamp (hora de México)
-        timestamp = ahora_mexico().strftime('%Y%m%d_%H%M%S')
-        new_name = f"{base_name}_{timestamp}{ext}"
+        def __init__(self, *args, **kwargs):
+            kwargs['custom_domain'] = getattr(settings, 'AWS_S3_CUSTOM_DOMAIN', None)
+            super().__init__(*args, **kwargs)
+            logger.info("💫 StaticStorage inicializado para DigitalOcean Spaces")
 
-        logger.info(f"💾 Guardando archivo media: {new_name}")
-        return super()._save(new_name, content)
+    class MediaStorage(S3Boto3Storage):
+        """Storage personalizado para archivos media (fotos de tickets)"""
+        location = 'media'
+        default_acl = 'public-read'
+        file_overwrite = False
 
-class ReportesStorage(S3Boto3Storage):
-    """Storage específico para archivos de reportes"""
-    location = 'reportes'
-    default_acl = 'private'  # Los reportes son privados por defecto
-    file_overwrite = True
-    
-    def __init__(self, *args, **kwargs):
-        kwargs['custom_domain'] = getattr(settings, 'AWS_S3_CUSTOM_DOMAIN', None)
-        super().__init__(*args, **kwargs)
-        logger.info("📊 ReportesStorage inicializado para DigitalOcean Spaces")
-    
-    def get_valid_name(self, name):
-        """Genera nombres válidos para archivos de reportes"""
-        # Limpiar caracteres especiales
-        import re
-        name = re.sub(r'[^\w\-_\.]', '_', name)
-        return super().get_valid_name(name)
+        def __init__(self, *args, **kwargs):
+            kwargs['custom_domain'] = getattr(settings, 'AWS_S3_CUSTOM_DOMAIN', None)
+            super().__init__(*args, **kwargs)
+            logger.info("📸 MediaStorage inicializado para DigitalOcean Spaces")
 
-class SecureMediaStorage(MediaStorage):
-    """Storage para archivos media que requieren autenticación"""
-    default_acl = 'private'
-    querystring_auth = True
-    querystring_expire = 3600  # URLs expiran en 1 hora
-    
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        logger.info("🔐 SecureMediaStorage inicializado para archivos privados")
+        def _save(self, name, content):
+            """Personaliza el guardado de archivos media"""
+            base_name, ext = os.path.splitext(name)
+            timestamp = ahora_mexico().strftime('%Y%m%d_%H%M%S')
+            new_name = f"{base_name}_{timestamp}{ext}"
+            logger.info(f"💾 Guardando archivo media: {new_name}")
+            return super()._save(new_name, content)
+
+    class ReportesStorage(S3Boto3Storage):
+        """Storage específico para archivos de reportes"""
+        location = 'reportes'
+        default_acl = 'private'
+        file_overwrite = True
+
+        def __init__(self, *args, **kwargs):
+            kwargs['custom_domain'] = getattr(settings, 'AWS_S3_CUSTOM_DOMAIN', None)
+            super().__init__(*args, **kwargs)
+            logger.info("📊 ReportesStorage inicializado para DigitalOcean Spaces")
+
+        def get_valid_name(self, name):
+            import re
+            name = re.sub(r'[^\w\-_\.]', '_', name)
+            return super().get_valid_name(name)
+
+    class SecureMediaStorage(MediaStorage):
+        """Storage para archivos media que requieren autenticación"""
+        default_acl = 'private'
+        querystring_auth = True
+        querystring_expire = 3600
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            logger.info("🔐 SecureMediaStorage inicializado para archivos privados")
+
+else:
+    # Usar almacenamiento local
+    class StaticStorage(FileSystemStorage):
+        """Storage local para archivos estáticos"""
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault('location', settings.STATIC_ROOT)
+            super().__init__(*args, **kwargs)
+
+    class MediaStorage(FileSystemStorage):
+        """Storage local para archivos media"""
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault('location', settings.MEDIA_ROOT)
+            kwargs.setdefault('base_url', settings.MEDIA_URL)
+            super().__init__(*args, **kwargs)
+
+        def _save(self, name, content):
+            """Personaliza el guardado de archivos media"""
+            base_name, ext = os.path.splitext(name)
+            timestamp = ahora_mexico().strftime('%Y%m%d_%H%M%S')
+            new_name = f"{base_name}_{timestamp}{ext}"
+            logger.info(f"💾 Guardando archivo media: {new_name}")
+            return super()._save(new_name, content)
+
+    class ReportesStorage(FileSystemStorage):
+        """Storage local para archivos de reportes"""
+        def __init__(self, *args, **kwargs):
+            reportes_path = os.path.join(settings.MEDIA_ROOT, 'reportes')
+            kwargs.setdefault('location', reportes_path)
+            kwargs.setdefault('base_url', f"{settings.MEDIA_URL}reportes/")
+            super().__init__(*args, **kwargs)
+
+        def get_valid_name(self, name):
+            import re
+            name = re.sub(r'[^\w\-_\.]', '_', name)
+            return super().get_valid_name(name)
+
+    class SecureMediaStorage(MediaStorage):
+        """Storage local para archivos media (sin seguridad adicional en local)"""
+        pass
 
 # === UTILIDADES PARA MANEJO DE ARCHIVOS ===
 

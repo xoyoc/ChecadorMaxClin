@@ -10,6 +10,7 @@ import smtplib
 
 from empleados.models import Empleado
 from registros.models import RegistroAsistencia, ReporteDestinatario
+from horarios.models import AsignacionTurno
 
 
 class Command(BaseCommand):
@@ -121,12 +122,44 @@ class Command(BaseCommand):
             tipo_reporte__in=['mensual', 'ambos']
         )
 
-    def _calcular_estadisticas(self, registros, empleados_activos):
+    def _calcular_faltas_empleado(self, empleado, fecha_inicio, fecha_fin):
+        """
+        Calcula las faltas de un empleado en un período.
+        Una falta ocurre cuando hay turno asignado (no descanso) pero no hay registro de entrada.
+        """
+        # Días con turno asignado (no descanso)
+        asignaciones = AsignacionTurno.objects.filter(
+            empleado=empleado,
+            fecha__gte=fecha_inicio,
+            fecha__lte=fecha_fin,
+            es_descanso=False,
+            turno__isnull=False
+        ).values_list('fecha', flat=True)
+        
+        # Días con registro de entrada
+        registros = RegistroAsistencia.objects.filter(
+            empleado=empleado,
+            fecha__gte=fecha_inicio,
+            fecha__lte=fecha_fin,
+            hora_entrada__isnull=False
+        ).values_list('fecha', flat=True)
+        
+        fechas_con_turno = set(asignaciones)
+        fechas_con_registro = set(registros)
+        
+        return len(fechas_con_turno - fechas_con_registro)
+
+    def _calcular_estadisticas(self, registros, empleados_activos, fecha_inicio, fecha_fin):
         """Calcula las estadísticas comunes para ambos reportes"""
         total_empleados = empleados_activos.count()
         total_registros = registros.filter(hora_entrada__isnull=False).count()
         total_retardos = registros.filter(retardo=True).count()
         horas_totales = sum(r.horas_trabajadas for r in registros)
+
+        # Calcular total de faltas basado en el rol
+        total_faltas = 0
+        for empleado in empleados_activos:
+            total_faltas += self._calcular_faltas_empleado(empleado, fecha_inicio, fecha_fin)
 
         # Tasa de asistencia
         dias_laborales = registros.values('fecha').distinct().count()
@@ -144,17 +177,25 @@ class Command(BaseCommand):
             .order_by('-total_retardos')[:10]
         )
 
-        # Empleados con asistencia perfecta (sin retardos)
+        # Empleados con asistencia perfecta (sin retardos ni faltas)
         empleados_con_retardo = registros.filter(retardo=True).values_list('empleado_id', flat=True).distinct()
         empleados_con_registro = registros.filter(hora_entrada__isnull=False).values_list('empleado_id', flat=True).distinct()
+        
+        # Filtrar también los que tienen faltas
+        empleados_con_faltas = [
+            emp.id for emp in empleados_activos 
+            if self._calcular_faltas_empleado(emp, fecha_inicio, fecha_fin) > 0
+        ]
+        
         asistencia_perfecta = Empleado.objects.filter(
             id__in=empleados_con_registro
-        ).exclude(id__in=empleados_con_retardo).select_related('user')
+        ).exclude(id__in=empleados_con_retardo).exclude(id__in=empleados_con_faltas).select_related('user')
 
         return {
             'total_empleados': total_empleados,
             'total_registros': total_registros,
             'total_retardos': total_retardos,
+            'total_faltas': total_faltas,
             'horas_totales': round(horas_totales, 1),
             'tasa_asistencia': round(tasa_asistencia, 1),
             'top_retardos': list(top_retardos),
@@ -179,7 +220,7 @@ class Command(BaseCommand):
             empleado__activo=True
         ).select_related('empleado', 'empleado__user')
 
-        stats = self._calcular_estadisticas(registros, empleados_activos)
+        stats = self._calcular_estadisticas(registros, empleados_activos, inicio_semana, fin_semana)
         stats['inicio_semana'] = inicio_semana
         stats['fin_semana'] = fin_semana
 
@@ -218,7 +259,7 @@ class Command(BaseCommand):
             empleado__activo=True
         ).select_related('empleado', 'empleado__user')
 
-        stats = self._calcular_estadisticas(registros, empleados_activos)
+        stats = self._calcular_estadisticas(registros, empleados_activos, inicio_mes, fin_mes)
         stats['inicio_mes'] = inicio_mes
         stats['fin_mes'] = fin_mes
         meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -268,7 +309,7 @@ class Command(BaseCommand):
         ws_concentrado.row_dimensions[2].height = 20
         
         # Encabezados
-        headers = ['Código', 'Nombre Completo', 'Departamento', 'Días Trabajados', 'Retardos', 'Horas Totales']
+        headers = ['Código', 'Nombre Completo', 'Departamento', 'Días Trabajados', 'Faltas', 'Retardos', 'Horas Totales']
         header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
         header_font = Font(color='FFFFFF', bold=True)
         border = Border(
@@ -293,21 +334,31 @@ class Command(BaseCommand):
             retardos = regs.filter(retardo=True).count()
             horas_totales = sum(r.horas_trabajadas for r in regs)
             
+            # Calcular faltas basado en el rol
+            faltas = self._calcular_faltas_empleado(emp, inicio, fin)
+            
             ws_concentrado.cell(row=row, column=1, value=emp.codigo_empleado).border = border
             ws_concentrado.cell(row=row, column=2, value=emp.nombre_completo).border = border
             ws_concentrado.cell(row=row, column=3, value=emp.departamento or 'N/A').border = border
             ws_concentrado.cell(row=row, column=4, value=dias_trabajados).border = border
             ws_concentrado.cell(row=row, column=4).alignment = Alignment(horizontal='center')
             
+            # Resaltar faltas
+            cell_faltas = ws_concentrado.cell(row=row, column=5, value=faltas)
+            cell_faltas.border = border
+            cell_faltas.alignment = Alignment(horizontal='center')
+            if faltas > 0:
+                cell_faltas.font = Font(color='FF6600', bold=True)
+            
             # Resaltar retardos
-            cell_retardos = ws_concentrado.cell(row=row, column=5, value=retardos)
+            cell_retardos = ws_concentrado.cell(row=row, column=6, value=retardos)
             cell_retardos.border = border
             cell_retardos.alignment = Alignment(horizontal='center')
             if retardos > 0:
                 cell_retardos.font = Font(color='FF0000', bold=True)
             
-            ws_concentrado.cell(row=row, column=6, value=round(horas_totales, 2)).border = border
-            ws_concentrado.cell(row=row, column=6).alignment = Alignment(horizontal='center')
+            ws_concentrado.cell(row=row, column=7, value=round(horas_totales, 2)).border = border
+            ws_concentrado.cell(row=row, column=7).alignment = Alignment(horizontal='center')
             
             row += 1
         
@@ -316,8 +367,9 @@ class Command(BaseCommand):
         ws_concentrado.column_dimensions['B'].width = 30
         ws_concentrado.column_dimensions['C'].width = 20
         ws_concentrado.column_dimensions['D'].width = 16
-        ws_concentrado.column_dimensions['E'].width = 12
-        ws_concentrado.column_dimensions['F'].width = 14
+        ws_concentrado.column_dimensions['E'].width = 10
+        ws_concentrado.column_dimensions['F'].width = 12
+        ws_concentrado.column_dimensions['G'].width = 14
         
         # === HOJA 2: DETALLE DE REGISTROS ===
         ws_detalle = wb.create_sheet(title='Detalle de Registros')
@@ -393,7 +445,7 @@ class Command(BaseCommand):
 
         # Encabezados
         headers = ['Código', 'Nombre', 'Departamento', 'Días Trabajados',
-                    'Retardos', 'Horas Totales', 'Promedio Horas/Día']
+                    'Faltas', 'Retardos', 'Horas Totales', 'Promedio Horas/Día']
         header_fill = PatternFill(start_color='1F4E79', end_color='1F4E79', fill_type='solid')
         header_font = Font(color='FFFFFF', bold=True)
 
@@ -411,18 +463,26 @@ class Command(BaseCommand):
             retardos = regs.filter(retardo=True).count()
             horas_totales = sum(r.horas_trabajadas for r in regs)
             promedio = horas_totales / dias_trabajados if dias_trabajados > 0 else 0
+            
+            # Calcular faltas basado en el rol
+            faltas = self._calcular_faltas_empleado(emp, inicio, fin)
 
             ws.cell(row=row, column=1, value=emp.codigo_empleado)
             ws.cell(row=row, column=2, value=emp.nombre_completo)
             ws.cell(row=row, column=3, value=emp.departamento)
             ws.cell(row=row, column=4, value=dias_trabajados)
-            ws.cell(row=row, column=5, value=retardos)
-            ws.cell(row=row, column=6, value=round(horas_totales, 1))
-            ws.cell(row=row, column=7, value=round(promedio, 1))
+            ws.cell(row=row, column=5, value=faltas)
+            ws.cell(row=row, column=6, value=retardos)
+            ws.cell(row=row, column=7, value=round(horas_totales, 1))
+            ws.cell(row=row, column=8, value=round(promedio, 1))
+
+            # Resaltar faltas en naranja
+            if faltas > 0:
+                ws.cell(row=row, column=5).font = Font(color='FF6600', bold=True)
 
             # Resaltar retardos en rojo
             if retardos > 3:
-                ws.cell(row=row, column=5).font = Font(color='FF0000', bold=True)
+                ws.cell(row=row, column=6).font = Font(color='FF0000', bold=True)
 
             row += 1
 
