@@ -34,3 +34,18 @@ db.sqlite3-journal
 # OS
 .DS_Store
 Thumbs.db
+
+.claude/
+CLAUDE.md
+CAMERA_SWITCHING.md
+DEPLOYMENT.md
+DLIB_FIX.md
+DIGITAL_OCEAN_DEPLOY.md
+DEPLOYMENT.md
+analisis_facial_recognition.md
+DATABASE_MANAGEMENT.md
+QUICKSTART.md
+README_IMPORTANT.md
+
+WARP.md
+.warp/

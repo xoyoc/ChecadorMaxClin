@@ -27,6 +27,9 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
+        #faceGuideCanvas {
+            transform: scaleX(-1); /* Espejo igual que el video */
+        }
     </style>
 </head>
 <body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
@@ -52,10 +55,11 @@
                                 Cámara desactivada
                             </span>
                         </div>
-                        
+
                         <!-- Video Preview -->
                         <div class="relative">
-                            <video id="video" autoplay playsinline class="w-full bg-black"></video>
+                            <video id="video" autoplay playsinline class="w-full bg-black" style="display:none; transform: scaleX(-1); border-radius: 1rem;"></video>
+                            <canvas id="faceGuideCanvas" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; border-radius:1rem; pointer-events:none;"></canvas>
                             <div id="videoPlaceholder" class="w-full aspect-video bg-gray-800 rounded-2xl flex items-center justify-center">
                                 <div class="text-center text-gray-400">
                                     <i class="fas fa-video-slash text-6xl mb-4"></i>
@@ -63,9 +67,16 @@
                                 </div>
                             </div>
                         </div>
-                        
+
+                        <!-- Face status indicator -->
+                        <div id="faceStatus" class="mt-3 text-center text-sm hidden">
+                            <span id="faceStatusText" class="text-gray-400">
+                                <i class="fas fa-circle-notch fa-spin mr-1"></i> Buscando rostro...
+                            </span>
+                        </div>
+
                         <canvas id="canvas"></canvas>
-                        
+
                         <!-- Camera Controls -->
                         <div class="mt-4 flex gap-2">
                             <button id="startCamera" class="flex-1 bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg font-semibold transition">
@@ -86,14 +97,14 @@
                 <!-- Actions Section -->
                 <div class="p-8">
                     <h2 class="text-2xl font-bold text-gray-800 mb-6">Marcar Asistencia</h2>
-                    
+
                     <!-- Action Buttons -->
                     <div class="space-y-4 mb-6">
                         <button id="btnEntrada" class="w-full bg-blue-600 hover:bg-blue-700 text-white px-6 py-4 rounded-xl font-bold text-lg transition transform hover:scale-105 shadow-lg">
                             <i class="fas fa-arrow-right mr-2"></i>
                             Marcar Entrada
                         </button>
-                        
+
                         <button id="btnSalida" class="w-full bg-purple-600 hover:bg-purple-700 text-white px-6 py-4 rounded-xl font-bold text-lg transition transform hover:scale-105 shadow-lg">
                             <i class="fas fa-arrow-left mr-2"></i>
                             Marcar Salida
@@ -163,6 +174,196 @@
         const resultDiv = document.getElementById('result');
         const lastRecordDiv = document.getElementById('lastRecord');
 
+        // =============================================
+        // FACE GUIDE OVERLAY
+        // =============================================
+        const faceGuideCanvas = document.getElementById('faceGuideCanvas');
+        const faceGuideCtx = faceGuideCanvas.getContext('2d');
+        const faceStatus = document.getElementById('faceStatus');
+        const faceStatusText = document.getElementById('faceStatusText');
+
+        let faceDetector = null;
+        let faceAnimFrame = null;
+        let faceDetected = false;
+        let faceDetectionInterval = null;
+
+        // Inicializar FaceDetector API del navegador si está disponible
+        async function initFaceDetector() {
+            if ('FaceDetector' in window) {
+                try {
+                    faceDetector = new FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
+                } catch (e) {
+                    faceDetector = null;
+                }
+            }
+        }
+        initFaceDetector();
+
+        // Dibuja el óvalo guía en el canvas overlay
+        function drawFaceGuide(detected) {
+            const w = video.videoWidth || faceGuideCanvas.offsetWidth;
+            const h = video.videoHeight || faceGuideCanvas.offsetHeight;
+
+            if (!w || !h) return;
+
+            faceGuideCanvas.width = w;
+            faceGuideCanvas.height = h;
+
+            const ctx = faceGuideCtx;
+            ctx.clearRect(0, 0, w, h);
+
+            // Overlay oscuro semi-transparente con hueco en el óvalo
+            const ovalX = w / 2;
+            const ovalY = h * 0.48;
+            const ovalRx = w * 0.30;
+            const ovalRy = h * 0.44;
+
+            ctx.save();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+            ctx.beginPath();
+            ctx.rect(0, 0, w, h);
+            ctx.ellipse(ovalX, ovalY, ovalRx, ovalRy, 0, 0, 2 * Math.PI);
+            ctx.fill('evenodd');
+            ctx.restore();
+
+            // Borde del óvalo
+            ctx.beginPath();
+            ctx.ellipse(ovalX, ovalY, ovalRx, ovalRy, 0, 0, 2 * Math.PI);
+            ctx.strokeStyle = detected ? '#22c55e' : '#9ca3af';
+            ctx.lineWidth = detected ? 3 : 2;
+            ctx.setLineDash(detected ? [] : [12, 6]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Esquinas decorativas (accent lines)
+            const accentColor = detected ? '#22c55e' : '#9ca3af';
+            const accentLen = 24;
+            ctx.strokeStyle = accentColor;
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+
+            // Top-left
+            const tlX = ovalX - ovalRx * 0.707;
+            const tlY = ovalY - ovalRy * 0.707;
+            ctx.beginPath(); ctx.moveTo(tlX - accentLen/2, tlY); ctx.lineTo(tlX + accentLen/2, tlY); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(tlX, tlY - accentLen/2); ctx.lineTo(tlX, tlY + accentLen/2); ctx.stroke();
+
+            // Top-right
+            const trX = ovalX + ovalRx * 0.707;
+            const trY = ovalY - ovalRy * 0.707;
+            ctx.beginPath(); ctx.moveTo(trX - accentLen/2, trY); ctx.lineTo(trX + accentLen/2, trY); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(trX, trY - accentLen/2); ctx.lineTo(trX, trY + accentLen/2); ctx.stroke();
+
+            // Bottom-left
+            const blX = ovalX - ovalRx * 0.707;
+            const blY = ovalY + ovalRy * 0.707;
+            ctx.beginPath(); ctx.moveTo(blX - accentLen/2, blY); ctx.lineTo(blX + accentLen/2, blY); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(blX, blY - accentLen/2); ctx.lineTo(blX, blY + accentLen/2); ctx.stroke();
+
+            // Bottom-right
+            const brX = ovalX + ovalRx * 0.707;
+            const brY = ovalY + ovalRy * 0.707;
+            ctx.beginPath(); ctx.moveTo(brX - accentLen/2, brY); ctx.lineTo(brX + accentLen/2, brY); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(brX, brY - accentLen/2); ctx.lineTo(brX, brY + accentLen/2); ctx.stroke();
+        }
+
+        // Actualiza el texto de estado del rostro
+        function updateFaceStatus(detected) {
+            if (detected !== faceDetected) {
+                faceDetected = detected;
+                if (detected) {
+                    faceStatusText.innerHTML = '<i class="fas fa-check-circle text-green-400 mr-1"></i> <span class="text-green-400">Rostro listo — puedes marcar</span>';
+                } else {
+                    faceStatusText.innerHTML = '<i class="fas fa-circle-notch fa-spin mr-1 text-gray-400"></i> <span class="text-gray-400">Colócate frente a la cámara</span>';
+                }
+            }
+        }
+
+        // Loop de detección usando FaceDetector API o fallback por luminancia
+        async function runFaceDetectionLoop() {
+            if (!stream || !video.videoWidth) {
+                faceAnimFrame = requestAnimationFrame(runFaceDetectionLoop);
+                return;
+            }
+
+            if (faceDetector) {
+                // Usar API nativa del navegador
+                try {
+                    const faces = await faceDetector.detect(video);
+                    const detected = faces.length > 0;
+                    drawFaceGuide(detected);
+                    updateFaceStatus(detected);
+                } catch (e) {
+                    drawFaceGuide(faceDetected);
+                }
+                setTimeout(() => { faceAnimFrame = requestAnimationFrame(runFaceDetectionLoop); }, 300);
+            } else {
+                // Fallback: análisis de luminancia en el óvalo central
+                const w = video.videoWidth;
+                const h = video.videoHeight;
+
+                // Capturar frame en canvas temporal
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = w;
+                tempCanvas.height = h;
+                const tempCtx = tempCanvas.getContext('2d');
+                tempCtx.drawImage(video, 0, 0, w, h);
+
+                // Muestrear píxeles en el área central del óvalo
+                const sampleX = Math.floor(w * 0.35);
+                const sampleW = Math.floor(w * 0.30);
+                const sampleY = Math.floor(h * 0.25);
+                const sampleH = Math.floor(h * 0.50);
+
+                let pixels;
+                try {
+                    pixels = tempCtx.getImageData(sampleX, sampleY, sampleW, sampleH).data;
+                } catch(e) {
+                    drawFaceGuide(false);
+                    faceAnimFrame = requestAnimationFrame(runFaceDetectionLoop);
+                    return;
+                }
+
+                // Calcular varianza de luminancia (rostro tiene varianza media-alta)
+                let sum = 0, sumSq = 0;
+                const total = pixels.length / 4;
+                for (let i = 0; i < pixels.length; i += 4) {
+                    const lum = (pixels[i] * 0.299 + pixels[i+1] * 0.587 + pixels[i+2] * 0.114);
+                    sum += lum;
+                    sumSq += lum * lum;
+                }
+                const mean = sum / total;
+                const variance = (sumSq / total) - (mean * mean);
+
+                // Heurística: luminancia razonable (50-220) y varianza > 200 sugiere rostro
+                const detected = mean > 50 && mean < 220 && variance > 200;
+                drawFaceGuide(detected);
+                updateFaceStatus(detected);
+
+                setTimeout(() => { faceAnimFrame = requestAnimationFrame(runFaceDetectionLoop); }, 400);
+            }
+        }
+
+        // Iniciar overlay al encender cámara
+        function startFaceGuide() {
+            faceGuideCanvas.style.display = 'block';
+            faceStatus.classList.remove('hidden');
+            faceDetected = false;
+            faceStatusText.innerHTML = '<i class="fas fa-circle-notch fa-spin mr-1 text-gray-400"></i> <span class="text-gray-400">Colócate frente a la cámara</span>';
+            runFaceDetectionLoop();
+        }
+
+        // Detener overlay al apagar cámara
+        function stopFaceGuide() {
+            if (faceAnimFrame) {
+                cancelAnimationFrame(faceAnimFrame);
+                faceAnimFrame = null;
+            }
+            faceGuideCanvas.style.display = 'none';
+            faceStatus.classList.add('hidden');
+            faceDetected = false;
+        }
+
         // Función para iniciar cámara con facingMode específico
         async function startCameraWithMode(facingMode) {
             try {
@@ -171,12 +372,12 @@
                     stream.getTracks().forEach(track => track.stop());
                 }
 
-                stream = await navigator.mediaDevices.getUserMedia({ 
-                    video: { 
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
                         width: { ideal: 1280 },
                         height: { ideal: 720 },
                         facingMode: facingMode
-                    } 
+                    }
                 });
                 video.srcObject = stream;
                 video.style.display = 'block';
@@ -184,11 +385,14 @@
                 startCameraBtn.classList.add('hidden');
                 stopCameraBtn.classList.remove('hidden');
                 document.getElementById('switchCamera').classList.remove('hidden');
-                
+
                 const cameraType = facingMode === 'user' ? 'Frontal' : 'Trasera';
                 cameraStatus.innerHTML = `<i class="fas fa-circle text-green-500 animate-pulse"></i> Cámara ${cameraType} activa`;
                 btnEntrada.disabled = false;
                 btnSalida.disabled = false;
+
+                // Esperar a que el video tenga dimensiones antes de iniciar el overlay
+                video.addEventListener('loadedmetadata', startFaceGuide, { once: true });
             } catch (err) {
                 showResult('error', 'Error al acceder a la cámara: ' + err.message);
             }
@@ -219,6 +423,7 @@
                 cameraStatus.innerHTML = '<i class="fas fa-circle text-red-500 animate-pulse"></i> Cámara desactivada';
                 btnEntrada.disabled = true;
                 btnSalida.disabled = true;
+                stopFaceGuide();
             }
         });
 
@@ -246,8 +451,8 @@
                 btnSalida.disabled = true;
 
                 try {
-                    const endpoint = tipo === 'entrada' ? 
-                        '/api/registros/marcar_entrada/' : 
+                    const endpoint = tipo === 'entrada' ?
+                        '/api/registros/marcar_entrada/' :
                         '/api/registros/marcar_salida/';
 
                     const response = await fetch(endpoint, {
@@ -258,7 +463,7 @@
                     const data = await response.json();
 
                     if (response.ok && data.success) {
-                        showResult('success', 
+                        showResult('success',
                             `¡${tipo.charAt(0).toUpperCase() + tipo.slice(1)} registrada!<br>` +
                             `<strong>${data.empleado}</strong> (${data.codigo})<br>` +
                             `Hora: ${data.hora}<br>` +
@@ -285,7 +490,7 @@
         // Mostrar resultado
         function showResult(type, message) {
             resultDiv.classList.remove('hidden', 'bg-green-100', 'bg-red-100', 'border-green-500', 'border-red-500');
-            
+
             if (type === 'success') {
                 resultDiv.classList.add('bg-green-100', 'border-l-4', 'border-green-500');
                 resultDiv.innerHTML = `<i class="fas fa-check-circle text-green-500 mr-2"></i>${message}`;

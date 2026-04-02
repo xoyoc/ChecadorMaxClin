@@ -5,11 +5,13 @@ from django.contrib import messages
 from django.contrib.auth.models import User
 from django.db.models import Count, Q
 from django.utils import timezone
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_POST
 from datetime import datetime, timedelta, date
 import calendar
 import json
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from empleados.models import Empleado
 from registros.models import RegistroAsistencia
 from horarios.models import Turno, AsignacionTurno, Horario
@@ -613,3 +615,158 @@ def guardar_rol_mensual(request):
         return JsonResponse({'status': 'ok', 'message': f'{len(asignaciones)} asignaciones guardadas.'})
     except Exception as e:
         return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+@require_POST
+def copiar_rol_empleado(request):
+    """Copia todas las asignaciones de turno de un empleado a otro para un mes dado"""
+    try:
+        data = json.loads(request.body)
+        empleado_origen_id = data.get('empleado_origen_id')
+        empleado_destino_id = data.get('empleado_destino_id')
+        year = int(data.get('year'))
+        month = int(data.get('month'))
+
+        if not empleado_origen_id or not empleado_destino_id:
+            return JsonResponse({'status': 'error', 'message': 'Faltan datos de empleados.'}, status=400)
+
+        if empleado_origen_id == empleado_destino_id:
+            return JsonResponse({'status': 'error', 'message': 'El empleado origen y destino deben ser diferentes.'}, status=400)
+
+        origen = get_object_or_404(Empleado, pk=empleado_origen_id)
+        destino = get_object_or_404(Empleado, pk=empleado_destino_id)
+
+        num_dias = calendar.monthrange(year, month)[1]
+        fecha_inicio = date(year, month, 1)
+        fecha_fin = date(year, month, num_dias)
+
+        # Obtener asignaciones del empleado origen
+        asignaciones_origen = AsignacionTurno.objects.filter(
+            empleado=origen,
+            fecha__gte=fecha_inicio,
+            fecha__lte=fecha_fin
+        )
+
+        # Eliminar asignaciones existentes del destino en ese mes
+        AsignacionTurno.objects.filter(
+            empleado=destino,
+            fecha__gte=fecha_inicio,
+            fecha__lte=fecha_fin
+        ).delete()
+
+        # Copiar
+        nuevas = []
+        for asig in asignaciones_origen:
+            nuevas.append(AsignacionTurno(
+                empleado=destino,
+                fecha=asig.fecha,
+                turno=asig.turno,
+                es_descanso=asig.es_descanso,
+            ))
+        AsignacionTurno.objects.bulk_create(nuevas)
+
+        return JsonResponse({
+            'status': 'ok',
+            'message': f'{len(nuevas)} asignaciones copiadas de {origen.nombre_completo} a {destino.nombre_completo}.'
+        })
+    except Exception as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+def exportar_registros_excel(request):
+    """Exporta los registros de asistencia filtrados a un archivo Excel"""
+    fecha_inicio = request.GET.get('fecha_inicio', '')
+    fecha_fin = request.GET.get('fecha_fin', '')
+    empleado_id = request.GET.get('empleado', '')
+
+    if not fecha_inicio:
+        fecha_inicio = timezone.now().date().replace(day=1)
+    else:
+        fecha_inicio = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+
+    if not fecha_fin:
+        fecha_fin = timezone.now().date()
+    else:
+        fecha_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+
+    registros = RegistroAsistencia.objects.select_related('empleado__user').filter(
+        fecha__gte=fecha_inicio,
+        fecha__lte=fecha_fin
+    )
+    if empleado_id:
+        registros = registros.filter(empleado_id=empleado_id)
+    registros = registros.order_by('fecha', 'empleado__codigo_empleado')
+
+    # Crear workbook
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Registros'
+
+    # Estilos
+    header_font = Font(bold=True, color='FFFFFF')
+    header_fill = PatternFill(start_color='1D4ED8', end_color='1D4ED8', fill_type='solid')
+    header_align = Alignment(horizontal='center', vertical='center')
+    thin_border = Border(
+        left=Side(style='thin'), right=Side(style='thin'),
+        top=Side(style='thin'), bottom=Side(style='thin')
+    )
+    retardo_fill = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
+    ok_fill = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
+
+    # Título
+    ws.merge_cells('A1:J1')
+    titulo_cell = ws['A1']
+    titulo_cell.value = f'Reporte de Asistencias — {fecha_inicio.strftime("%d/%m/%Y")} al {fecha_fin.strftime("%d/%m/%Y")}'
+    titulo_cell.font = Font(bold=True, size=13)
+    titulo_cell.alignment = Alignment(horizontal='center')
+
+    # Encabezados
+    headers = ['Fecha', 'Código', 'Empleado', 'Hora Entrada', 'Hora Salida',
+               'Horas Trabajadas', 'Estado', 'Retardo', 'Reconocimiento Facial', 'Confianza (%)']
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=2, column=col, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = header_align
+        cell.border = thin_border
+
+    # Datos
+    for row_num, reg in enumerate(registros, 3):
+        estado = 'Retardo' if reg.retardo else ('Completo' if reg.hora_entrada and reg.hora_salida else 'Incompleto')
+        row_data = [
+            reg.fecha.strftime('%d/%m/%Y'),
+            reg.empleado.codigo_empleado,
+            reg.empleado.nombre_completo,
+            reg.hora_entrada.strftime('%H:%M') if reg.hora_entrada else '',
+            reg.hora_salida.strftime('%H:%M') if reg.hora_salida else '',
+            round(reg.horas_trabajadas, 2) if reg.horas_trabajadas else 0,
+            estado,
+            'Sí' if reg.retardo else 'No',
+            'Sí' if reg.reconocimiento_facial else 'No',
+            round(reg.confianza_reconocimiento, 1) if reg.confianza_reconocimiento else '',
+        ]
+        row_fill = retardo_fill if reg.retardo else (ok_fill if reg.hora_entrada and reg.hora_salida else None)
+        for col, value in enumerate(row_data, 1):
+            cell = ws.cell(row=row_num, column=col, value=value)
+            cell.border = thin_border
+            cell.alignment = Alignment(horizontal='center')
+            if row_fill:
+                cell.fill = row_fill
+
+    # Anchos de columna
+    col_widths = [12, 10, 28, 14, 14, 16, 12, 10, 20, 14]
+    for col, width in enumerate(col_widths, 1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(col)].width = width
+
+    # Respuesta HTTP
+    nombre_archivo = f'asistencias_{fecha_inicio}_{fecha_fin}.xlsx'
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="{nombre_archivo}"'
+    wb.save(response)
+    return response

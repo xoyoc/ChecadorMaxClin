@@ -144,6 +144,9 @@
                 </button>
                 <span class="tooltiptext">Limpiar todas las asignaciones del mes</span>
             </div>
+            <button onclick="abrirModalCopiar()" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-md transition duration-200 shadow-sm">
+                <i class="fas fa-copy mr-1"></i>Copiar Horario
+            </button>
             <button id="btnGuardar" onclick="guardarTodo()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-md transition duration-200 shadow-sm">
                 <i class="fas fa-save mr-1"></i>Guardar Rol
             </button>
@@ -278,6 +281,47 @@
     <div class="flex items-center">
         <i class="fas fa-exclamation-triangle mr-2"></i>
         <span class="text-sm">Hay cambios sin guardar</span>
+    </div>
+</div>
+
+<!-- Modal Copiar Horario -->
+<div id="modalCopiar" class="modal-overlay hidden">
+    <div class="modal-content" style="max-width: 32rem;">
+        <div class="p-6">
+            <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-purple-100 mb-4">
+                <i class="fas fa-copy text-purple-600 text-2xl"></i>
+            </div>
+            <h3 class="text-lg font-medium text-gray-900 text-center mb-1">Copiar Horario de Empleado</h3>
+            <p class="text-sm text-gray-500 text-center mb-5">Copia todas las asignaciones de <strong>{{ nombre_mes }} {{ year }}</strong> de un empleado a otro. Las asignaciones existentes del empleado destino serán reemplazadas.</p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Empleado Origen (copiar DE)</label>
+                    <select id="copiarOrigen" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm">
+                        <option value="">— Seleccionar empleado —</option>
+                        {% for row in grid %}
+                        <option value="{{ row.empleado.id }}">{{ row.empleado.codigo_empleado }} - {{ row.empleado.nombre_completo }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Empleado Destino (copiar A)</label>
+                    <select id="copiarDestino" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm">
+                        <option value="">— Seleccionar empleado —</option>
+                        {% for row in grid %}
+                        <option value="{{ row.empleado.id }}">{{ row.empleado.codigo_empleado }} - {{ row.empleado.nombre_completo }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="flex gap-3 justify-end mt-6">
+                <button onclick="cerrarModalCopiar()" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-md transition duration-200">
+                    Cancelar
+                </button>
+                <button id="btnConfirmarCopiar" onclick="confirmarCopiar()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-md transition duration-200">
+                    <i class="fas fa-copy mr-1"></i>Copiar Horario
+                </button>
+            </div>
+        </div>
     </div>
 </div>
 {% endblock %}
@@ -555,10 +599,79 @@ document.addEventListener('DOMContentLoaded', function() {
     aplicarDiasYColores();
     aplicarColoresLeyendaTurnos();
     document.querySelectorAll('.turno-select').forEach(onCeldaChange);
-    
+
     // Reset unsaved changes after initial load
     hasUnsavedChanges = false;
     document.getElementById('unsavedIndicator').classList.add('hidden');
 });
+
+// === Copiar Horario ===
+function abrirModalCopiar() {
+    document.getElementById('copiarOrigen').value = '';
+    document.getElementById('copiarDestino').value = '';
+    document.getElementById('modalCopiar').classList.remove('hidden');
+}
+
+function cerrarModalCopiar() {
+    document.getElementById('modalCopiar').classList.add('hidden');
+}
+
+function confirmarCopiar() {
+    const origenId = document.getElementById('copiarOrigen').value;
+    const destinoId = document.getElementById('copiarDestino').value;
+
+    if (!origenId || !destinoId) {
+        alert('Por favor selecciona ambos empleados.');
+        return;
+    }
+    if (origenId === destinoId) {
+        alert('El empleado origen y destino deben ser diferentes.');
+        return;
+    }
+
+    const btn = document.getElementById('btnConfirmarCopiar');
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+
+    fetch('{% url "copiar_rol_empleado" %}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({
+            empleado_origen_id: parseInt(origenId),
+            empleado_destino_id: parseInt(destinoId),
+            year: YEAR,
+            month: MONTH,
+        }),
+    })
+    .then(r => r.json())
+    .then(data => {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        cerrarModalCopiar();
+        if (data.status === 'ok') {
+            showModal('success', '¡Copiado!', data.message, [{
+                text: 'Recargar página',
+                className: 'px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md transition duration-200',
+                onClick: () => location.reload()
+            }]);
+        } else {
+            showModal('error', 'Error', data.message, [{
+                text: 'Cerrar',
+                className: 'px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition duration-200',
+                onClick: hideModal
+            }]);
+        }
+    })
+    .catch(() => {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        cerrarModalCopiar();
+        showModal('error', 'Error de Conexión', 'No se pudo conectar con el servidor.', [{
+            text: 'Cerrar',
+            className: 'px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition duration-200',
+            onClick: hideModal
+        }]);
+    });
+}
 </script>
 {% endblock %}

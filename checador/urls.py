@@ -51,6 +51,10 @@ urlpatterns = [
     path('rol-mensual/', views.rol_mensual_view, name='rol_mensual'),
     path('api/guardar-asignacion/', views.guardar_asignacion_turno, name='guardar_asignacion'),
     path('api/guardar-rol-mensual/', views.guardar_rol_mensual, name='guardar_rol_mensual'),
+    path('api/copiar-rol-empleado/', views.copiar_rol_empleado, name='copiar_rol_empleado'),
+
+    # Exportar Excel
+    path('registros/exportar-excel/', views.exportar_registros_excel, name='exportar_registros_excel'),
     
     # Página principal - Reconocimiento Facial
     path('', facial_recognition_page, name='home'),
