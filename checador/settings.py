@@ -35,7 +35,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = get_env('SECRET_KEY', default='django-insecure-v$$9pkjnh6_zlez9xm7odj#$6uqy8s!@*b5-_f45_gw!+@i&7c')
+SECRET_KEY = get_env('SECRET_KEY', default='')
 
 # === PERSONALIZACIÓN DE EMPRESA ===
 COMPANY_NAME = get_env('COMPANY_NAME', default='Sistema de Asistencias')
