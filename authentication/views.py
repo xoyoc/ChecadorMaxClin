@@ -1,6 +1,6 @@
-from rest_framework import generics, status
+from rest_framework import generics, status, permissions
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth.models import User
@@ -8,9 +8,9 @@ from .serializers import RegisterSerializer, UserSerializer, ChangePasswordSeria
 
 
 class RegisterView(generics.CreateAPIView):
-    """Vista para registro de nuevos usuarios"""
+    """Vista para registro de nuevos usuarios (restringida a staff/admin)"""
     queryset = User.objects.all()
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAuthenticated, permissions.IsAdminUser)
     serializer_class = RegisterSerializer
 
     def create(self, request, *args, **kwargs):

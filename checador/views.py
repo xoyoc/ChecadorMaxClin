@@ -91,9 +91,10 @@ def login_view(request):
 
 
 def register_view(request):
-    """Vista de registro de nuevos usuarios"""
-    if request.user.is_authenticated:
-        return redirect('dashboard')
+    """Vista de registro de nuevos usuarios (restringida a staff)"""
+    if not request.user.is_authenticated or not request.user.is_staff:
+        messages.error(request, 'Acceso restringido a personal autorizado.')
+        return redirect('login')
     
     if request.method == 'POST':
         username = request.POST.get('username')

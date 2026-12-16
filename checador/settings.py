@@ -37,6 +37,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = get_env('SECRET_KEY', default='django-insecure-v$$9pkjnh6_zlez9xm7odj#$6uqy8s!@*b5-_f45_gw!+@i&7c')
 
+# === PERSONALIZACIÓN DE EMPRESA ===
+COMPANY_NAME = get_env('COMPANY_NAME', default='Sistema de Asistencias')
+COMPANY_LOGO_URL = get_env('COMPANY_LOGO_URL', default='')
+COMPANY_YEAR = get_env('COMPANY_YEAR', default='2025')
+_company_email_from = get_env('COMPANY_EMAIL_FROM', default='notificaciones@example.com')
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = get_env('DEBUG', default='True', cast=bool)
 
@@ -57,7 +63,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
-    'django_crontab',
+    'django_apscheduler',
     # apps
     'authentication',
     'empleados',
@@ -91,6 +97,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'django.template.context_processors.media',
+                'checador.context_processors.company',
             ],
         },
     },
@@ -295,7 +302,7 @@ else:
         print(f"[31m❌ Error cargando EMAIL_HOST_PASSWORD: {e}[0m")
         EMAIL_HOST_PASSWORD = ''
 EMAIL_TIMEOUT = 10  # Timeout más corto para reintentos
-DEFAULT_FROM_EMAIL = 'Sistema de Checador <notificaciones@sqtransformaciones.com.mx>'
+DEFAULT_FROM_EMAIL = f'{COMPANY_NAME} <{_company_email_from}>'
 # === CONFIGURACIÓN DE DIGITALOCEAN SPACES ===
 # Solo configurar si USE_SPACES está habilitado
 if config('USE_SPACES', default=False, cast=bool):
@@ -350,10 +357,22 @@ FILE_UPLOAD_HANDLERS = [
 REPORTES_TEMP_DIR = 'reportes/temp'
 REPORTES_STORAGE_LOCATION = 'reportes'
 
-# === CRON JOBS ===
-CRONJOBS = [
-    # Reporte semanal: viernes a las 11:30 AM
-    ('30 11 * * 5', 'django.core.management.call_command', ['enviar_reporte_semanal', '--tipo', 'semanal']),
-    # Reporte mensual: día 28 a las 11:30 AM
-    ('30 11 28 * *', 'django.core.management.call_command', ['enviar_reporte_semanal', '--tipo', 'mensual']),
-]
+# === ALERTAS DE AUSENCIA ===
+# Minutos después de hora_entrada del turno para disparar la alerta
+ATTENDANCE_ALERT_DELAY_MINUTES = get_env('ATTENDANCE_ALERT_DELAY_MINUTES', default='30', cast=int)
+# Ventana de detección (debe ser >= frecuencia de verificar_ausencias, 5 min)
+ATTENDANCE_ALERT_WINDOW_MINUTES = get_env('ATTENDANCE_ALERT_WINDOW_MINUTES', default='10', cast=int)
+
+# === TAREAS PROGRAMADAS (django-apscheduler) ===
+# Los jobs se definen en registros/scheduler.py y corren dentro del proceso web
+# (App Platform no tiene cron del sistema). Solo un worker de gunicorn arranca
+# el scheduler gracias a un candado de archivo.
+#   - verificar_ausencias: cada 5 min
+#   - reporte semanal: viernes 11:30
+#   - reporte mensual: día 28 a las 11:30
+# Poner SCHEDULER_AUTOSTART=True en el servicio web (app.yaml) o en .env para
+# probarlo con runserver.
+SCHEDULER_AUTOSTART = config('SCHEDULER_AUTOSTART', default=False, cast=bool)
+SCHEDULER_LOCK_FILE = config('SCHEDULER_LOCK_FILE', default='')
+APSCHEDULER_DATETIME_FORMAT = 'd/m/Y H:i:s'
+APSCHEDULER_RUN_NOW_TIMEOUT = 60  # segundos, para "Run selected jobs" del admin

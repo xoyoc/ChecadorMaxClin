@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Iniciar Sesión - Sistema de Asistencias</title>
+    <title>Iniciar Sesión - {{ COMPANY_NAME }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -12,9 +12,13 @@
         <!-- Logo/Header -->
         <div class="text-center mb-8">
             <div class="inline-block bg-white rounded-full p-4 shadow-lg mb-4">
-                <i class="fas fa-clock text-5xl text-blue-600"></i>
+                {% if COMPANY_LOGO_URL %}
+                    <img src="{{ COMPANY_LOGO_URL }}" alt="{{ COMPANY_NAME }}" class="h-12 w-auto object-contain">
+                {% else %}
+                    <i class="fas fa-clock text-5xl text-blue-600"></i>
+                {% endif %}
             </div>
-            <h1 class="text-3xl font-bold text-gray-800">Sistema de Asistencias</h1>
+            <h1 class="text-3xl font-bold text-gray-800">{{ COMPANY_NAME }}</h1>
             <p class="text-gray-600 mt-2">Ingresa a tu cuenta</p>
         </div>
 
@@ -102,7 +106,7 @@
 
         <!-- Footer -->
         <div class="text-center mt-6 text-gray-600 text-sm">
-            <p>&copy; 2025 Sistema de Control de Asistencias</p>
+            <p>&copy; {{ COMPANY_YEAR }} {{ COMPANY_NAME }}</p>
             <a href="/admin/" class="text-blue-600 hover:underline mt-2 inline-block">
                 <i class="fas fa-cog mr-1"></i>Administración
             </a>

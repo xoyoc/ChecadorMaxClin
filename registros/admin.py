@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import RegistroAsistencia, ReporteDestinatario
+from .models import RegistroAsistencia, ReporteDestinatario, AlertaAusencia
 
 
 @admin.register(RegistroAsistencia)
@@ -39,3 +39,11 @@ class ReporteDestinatarioAdmin(admin.ModelAdmin):
     list_display = ('nombre', 'email', 'tipo_reporte', 'activo')
     list_filter = ('tipo_reporte', 'activo')
     search_fields = ('nombre', 'email')
+
+
+@admin.register(AlertaAusencia)
+class AlertaAusenciaAdmin(admin.ModelAdmin):
+    list_display = ('turno', 'fecha', 'empleados_ausentes', 'fecha_envio')
+    list_filter = ('turno', 'fecha')
+    date_hierarchy = 'fecha'
+    readonly_fields = ('fecha_envio',)

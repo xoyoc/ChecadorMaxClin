@@ -53,5 +53,9 @@ RUN mkdir -p media/rostros media/asistencias
 EXPOSE 8080
 
 # Run migrations and start server
+# Con SCHEDULER_AUTOSTART=True, gunicorn arranca el scheduler de tareas
+# programadas (registros/scheduler.py) en UN solo worker: un candado de archivo
+# impide que los demás workers lo arranquen. No usar --preload (los hilos del
+# scheduler no sobreviven al fork de los workers).
 CMD python manage.py migrate --noinput && \
     gunicorn checador.wsgi:application --bind 0.0.0.0:8080 --workers 2 --timeout 120

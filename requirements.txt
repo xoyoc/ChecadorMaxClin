@@ -40,8 +40,8 @@ click==8.3.1
 charset-normalizer==3.4.4
 et_xmlfile==2.0.0
 
-# Cron jobs
-django-crontab==0.7.1
+# Tareas programadas (scheduler en proceso, ver registros/scheduler.py)
+django-apscheduler==0.7.0
 
 # Production server
 gunicorn==23.0.0

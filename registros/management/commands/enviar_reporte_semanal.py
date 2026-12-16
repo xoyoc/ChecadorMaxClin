@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.core.mail import EmailMessage, get_connection
 from django.template.loader import render_to_string
@@ -223,6 +224,7 @@ class Command(BaseCommand):
         stats = self._calcular_estadisticas(registros, empleados_activos, inicio_semana, fin_semana)
         stats['inicio_semana'] = inicio_semana
         stats['fin_semana'] = fin_semana
+        stats['company_name'] = settings.COMPANY_NAME
 
         html_content = render_to_string('emails/reporte_semanal.html', stats)
 
@@ -265,6 +267,7 @@ class Command(BaseCommand):
         meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
                  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
         stats['nombre_mes'] = meses[hoy.month]
+        stats['company_name'] = settings.COMPANY_NAME
 
         html_content = render_to_string('emails/reporte_mensual.html', stats)
 

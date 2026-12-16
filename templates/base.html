@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Sistema de Asistencias{% endblock %}</title>
+    <title>{% block title %}{{ COMPANY_NAME }}{% endblock %}</title>
 
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -19,10 +19,14 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between h-16">
                 <div class="flex items-center">
-                    <span class="text-white text-xl font-bold">
-                        <i class="fas fa-clock mr-2"></i>
-                        Sistema de Asistencias
-                    </span>
+                    <a href="{% url 'dashboard' %}" class="flex items-center text-white text-xl font-bold no-underline hover:opacity-90">
+                        {% if COMPANY_LOGO_URL %}
+                            <img src="{{ COMPANY_LOGO_URL }}" alt="{{ COMPANY_NAME }}" class="h-8 w-auto mr-2 object-contain">
+                        {% else %}
+                            <i class="fas fa-clock mr-2"></i>
+                        {% endif %}
+                        {{ COMPANY_NAME }}
+                    </a>
                 </div>
                 <div class="flex items-center space-x-4">
                     {% if user.is_authenticated %}
@@ -80,7 +84,7 @@
     <!-- Footer -->
     <footer class="bg-gray-800 text-white mt-12">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            <p class="text-center">&copy; 2025 Sistema de Control de Asistencias. Todos los derechos reservados.</p>
+            <p class="text-center">&copy; {{ COMPANY_YEAR }} {{ COMPANY_NAME }}. Todos los derechos reservados.</p>
         </div>
     </footer>
 

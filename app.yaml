@@ -6,6 +6,9 @@ services:
     branch: main
     deploy_on_push: true
   http_port: 8080
+  # instance_count debe permanecer en 1: el scheduler (registros/scheduler.py)
+  # corre dentro del proceso web y su candado solo evita duplicados entre
+  # workers del mismo contenedor. Con 2+ instancias los correos se duplicarían.
   instance_count: 1
   instance_size_slug: basic-xxs
   routes:
@@ -22,6 +25,8 @@ services:
   - key: SECRET_KEY
     scope: RUN_AND_BUILD_TIME
     type: SECRET
+  - key: SCHEDULER_AUTOSTART
+    value: "True"
 
 databases:
 - name: checador-db
