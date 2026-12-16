@@ -214,7 +214,7 @@ if 'RENDER' in os.environ:
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
-    'https://checador-maxclin-app-7ssnh.ondigitalocean.app',
+    'https://checador-maxcli-app-ym788.ondigitalocean.app',
 ]
 
 # Add dynamically from environment if available
@@ -278,7 +278,7 @@ CORS_ALLOWED_ORIGINS = [
     'http://127.0.0.1:3000',
     'http://localhost:8080',
     'http://127.0.0.1:8080',
-    'https://checador-maxclin-app-7ssnh.ondigitalocean.app',
+    'https://checador-maxcli-app-ym788.ondigitalocean.app',
 ]
 
 CORS_ALLOW_CREDENTIALS = True
