@@ -1,6 +1,8 @@
 import os
 import tempfile
 import base64
+import numpy as np
+import cv2
 from unittest import mock
 from unittest.mock import patch
 
@@ -12,6 +14,7 @@ from django.utils import timezone
 from datetime import timedelta
 from empleados.models import Empleado
 from registros.models import RegistroAsistencia
+from registros.services.facial_recognition import FacialRecognitionService
 
 from registros import scheduler as scheduler_module
 from registros.scheduler import acquire_lock, build_scheduler, should_autostart
@@ -322,3 +325,84 @@ class KioskAuthApiTest(APITestCase):
         registro = RegistroAsistencia.objects.get(empleado=self.empleado)
         self.assertEqual(registro.quiosco, self.quiosco)
         self.assertEqual(registro.sucursal, self.sucursal)
+
+
+class VectorStorageTest(TestCase):
+    """Pruebas para almacenamiento de vectores faciales como JSONField sin pickle (S8)."""
+
+    def test_embedding_as_float_list(self):
+        user = User.objects.create_user(username="vec_user", password="password")
+        emp = Empleado.objects.create(
+            user=user,
+            codigo_empleado="VEC001",
+            embedding_vector=[0.1] * 128
+        )
+        self.assertEqual(len(emp.embedding_vector), 128)
+        self.assertEqual(emp.embedding_vector[0], 0.1)
+
+        encoding = emp.get_face_encoding()
+        self.assertIsInstance(encoding, np.ndarray)
+        self.assertEqual(len(encoding), 128)
+        self.assertTrue(emp.tiene_rostro_registrado)
+
+
+class PassiveLivenessTest(TestCase):
+    """Pruebas para prueba de vida pasiva con múltiples cuadros (S3)."""
+
+    def test_passive_liveness_validation(self):
+        # Cuadros estáticos idénticos -> diff ~0 -> falla liveness
+        frame1 = np.ones((150, 150, 3), dtype=np.uint8) * 120
+        frame2 = np.ones((150, 150, 3), dtype=np.uint8) * 120
+        frame3 = np.ones((150, 150, 3), dtype=np.uint8) * 120
+
+        with patch('cv2.Laplacian', return_value=mock.MagicMock(var=lambda: 200.0)):
+            valid, msg = FacialRecognitionService.validate_passive_liveness([frame1, frame2, frame3])
+            self.assertFalse(valid)
+            self.assertIn("estatica", msg)
+
+        # Cuadros con movimiento natural
+        frame_diff1 = np.ones((150, 150, 3), dtype=np.uint8) * 120
+        frame_diff2 = np.ones((150, 150, 3), dtype=np.uint8) * 125
+        frame_diff3 = np.ones((150, 150, 3), dtype=np.uint8) * 130
+
+        with patch('cv2.Laplacian', return_value=mock.MagicMock(var=lambda: 200.0)):
+            valid, msg = FacialRecognitionService.validate_passive_liveness([frame_diff1, frame_diff2, frame_diff3])
+            self.assertTrue(valid)
+
+
+class SucursalScopeSearchTest(TestCase):
+    """Pruebas para búsqueda restringida a la sucursal del quiosco (S4)."""
+
+    def test_recognize_employee_sucursal_scope(self):
+        sucursal_a = Sucursal.objects.create(nombre="Sucursal A", direccion="Calle A", zona_horaria="America/Mexico_City")
+        sucursal_b = Sucursal.objects.create(nombre="Sucursal B", direccion="Calle B", zona_horaria="America/Mexico_City")
+
+        user_a = User.objects.create_user(username="emp_a", password="password")
+        emp_a = Empleado.objects.create(
+            user=user_a,
+            codigo_empleado="EMPA",
+            sucursal=sucursal_a,
+            embedding_vector=[0.1] * 128
+        )
+
+        user_b = User.objects.create_user(username="emp_b", password="password")
+        emp_b = Empleado.objects.create(
+            user=user_b,
+            codigo_empleado="EMPB",
+            sucursal=sucursal_b,
+            embedding_vector=[0.1] * 128
+        )
+
+        frame1 = np.ones((150, 150, 3), dtype=np.uint8) * 120
+        frame2 = np.ones((150, 150, 3), dtype=np.uint8) * 125
+        frame3 = np.ones((150, 150, 3), dtype=np.uint8) * 130
+
+        with patch('face_recognition.face_locations', return_value=[(10, 100, 100, 10)]), \
+             patch('face_recognition.face_encodings', return_value=[np.array([0.1]*128)]), \
+             patch('cv2.Laplacian', return_value=mock.MagicMock(var=lambda: 200.0)):
+
+            match, conf, msg = FacialRecognitionService.recognize_employee([frame1, frame2, frame3], sucursal=sucursal_a)
+            self.assertEqual(match, emp_a)
+
+            match_b, conf_b, msg_b = FacialRecognitionService.recognize_employee([frame1, frame2, frame3], sucursal=sucursal_b)
+            self.assertEqual(match_b, emp_b)

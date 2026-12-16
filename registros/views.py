@@ -97,7 +97,7 @@ class RegistroAsistenciaViewSet(viewsets.ModelViewSet):
                 'message': 'No se pudo cargar la imagen'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        empleado, confianza, mensaje = FacialRecognitionService.recognize_employee(image)
+        empleado, confianza, mensaje = FacialRecognitionService.recognize_employee(image, sucursal=sucursal)
 
         if not empleado:
             return Response({

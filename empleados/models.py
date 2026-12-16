@@ -29,8 +29,13 @@ class Empleado(models.Model):
     embedding_rostro = models.BinaryField(
         null=True,
         blank=True,
-        verbose_name='Encoding Facial'
-    )  # Para almacenar el encoding facial
+        verbose_name='Encoding Facial (Binary)'
+    )  # Para almacenar el encoding facial legacy
+    embedding_vector = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name='Vector Facial'
+    )  # Para almacenar el vector facial como lista JSON (sin pickle)
 
     # Información laboral
     sucursal = models.ForeignKey(
@@ -79,14 +84,29 @@ class Empleado(models.Model):
         return f"{self.codigo_empleado} - {self.user.get_full_name() or self.user.username}"
 
     def set_face_encoding(self, encoding_array):
-        """Guarda el encoding facial como bytes"""
+        """Guarda el encoding facial como lista JSON o bytes"""
         if encoding_array is not None:
-            self.embedding_rostro = pickle.dumps(encoding_array)
+            if isinstance(encoding_array, np.ndarray):
+                self.embedding_vector = encoding_array.tolist()
+            elif isinstance(encoding_array, list):
+                self.embedding_vector = encoding_array
+            else:
+                self.embedding_vector = list(encoding_array)
+            # Mantener respaldo binario opcional para compatibilidad
+            try:
+                self.embedding_rostro = pickle.dumps(encoding_array) if isinstance(encoding_array, np.ndarray) else None
+            except Exception:
+                pass
 
     def get_face_encoding(self):
-        """Recupera el encoding facial como numpy array"""
-        if self.embedding_rostro:
-            return pickle.loads(self.embedding_rostro)
+        """Recupera el encoding facial como numpy array desde embedding_vector o embedding_rostro"""
+        if self.embedding_vector:
+            return np.array(self.embedding_vector, dtype=float)
+        elif self.embedding_rostro:
+            try:
+                return pickle.loads(self.embedding_rostro)
+            except Exception:
+                return None
         return None
 
     @property
@@ -97,4 +117,4 @@ class Empleado(models.Model):
     @property
     def tiene_rostro_registrado(self):
         """Verifica si el empleado tiene un rostro registrado"""
-        return bool(self.embedding_rostro)
+        return bool(self.embedding_vector or self.embedding_rostro)

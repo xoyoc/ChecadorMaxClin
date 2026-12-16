@@ -171,49 +171,112 @@ class FacialRecognitionService:
         return matches[0], confidence
     
     @staticmethod
-    def recognize_employee(image: np.ndarray) -> Tuple[Optional[Empleado], float, str]:
+    def validate_passive_liveness(frames) -> Tuple[bool, str]:
         """
-        Intenta reconocer a un empleado en una imagen.
-        
+        Valida prueba de vida pasiva utilizando múltiples cuadros (ej. 3 cuadros en ~0.3s).
+        Verifica movimiento natural y calidad para prevenir suplantación con fotos impresas/pantallas.
+        """
+        if not frames:
+            return False, "No se proporcionaron cuadros para prueba de vida"
+
+        if isinstance(frames, np.ndarray):
+            frames = [frames]
+
+        # Si se pasa una lista con 1 solo cuadro, validar calidad básica
+        if len(frames) == 1:
+            return FacialRecognitionService.validate_image_quality(frames[0])
+
+        # Validar calidad de cada cuadro
+        for i, frame in enumerate(frames):
+            valid, msg = FacialRecognitionService.validate_image_quality(frame)
+            if not valid:
+                return False, f"Cuadro {i+1} inválido: {msg}"
+
+        # Calcular diferencias entre cuadros consecutivos para verificar micro-movimiento natural
+        diffs = []
+        for i in range(len(frames) - 1):
+            gray1 = cv2.cvtColor(frames[i], cv2.COLOR_RGB2GRAY)
+            gray2 = cv2.cvtColor(frames[i+1], cv2.COLOR_RGB2GRAY)
+            diff = np.mean(np.abs(gray1.astype(float) - gray2.astype(float)))
+            diffs.append(diff)
+
+        avg_diff = np.mean(diffs) if diffs else 0.0
+
+        # Umbral de movimiento natural (evita fotos estaticas impresas o pantallas identicas)
+        if avg_diff < 0.15:
+            return False, "Prueba de vida fallida: se detecto imagen estatica (posible suplantacion)"
+        if avg_diff > 70.0:
+            return False, "Prueba de vida fallida: movimiento excesivo o ruido"
+
+        return True, "Prueba de vida pasiva superada"
+
+    @staticmethod
+    def recognize_employee(image_or_images, sucursal=None) -> Tuple[Optional[Empleado], float, str]:
+        """
+        Intenta reconocer a un empleado en una imagen o secuencia de cuadros,
+        aplicando prueba de vida pasiva y restringiendo búsqueda a la sucursal del quiosco (S4).
+
         Args:
-            image: numpy array con la imagen
-            
+            image_or_images: numpy array (imagen única) o lista de numpy arrays (cuadros para liveness)
+            sucursal: Instancia de Sucursal opcional para limitar la búsqueda
+
         Returns:
             Tupla (empleado o None, confianza, mensaje)
         """
+        # Validar prueba de vida pasiva
+        liveness_valid, liveness_msg = FacialRecognitionService.validate_passive_liveness(image_or_images)
+        if not liveness_valid:
+            return None, 0.0, liveness_msg
+
+        # Obtener la imagen principal para extraer encoding (el último cuadro o imagen única)
+        if isinstance(image_or_images, list):
+            target_image = image_or_images[-1]
+        else:
+            target_image = image_or_images
+
         # Extraer encoding de la imagen
-        unknown_encoding, message = FacialRecognitionService.extract_face_encoding(image)
-        
+        unknown_encoding, message = FacialRecognitionService.extract_face_encoding(target_image)
+
         if unknown_encoding is None:
             return None, 0.0, message
-        
-        # Obtener todos los empleados activos con rostro registrado
-        empleados = Empleado.objects.filter(
-            activo=True,
-            embedding_rostro__isnull=False
-        ).exclude(embedding_rostro=b'')
-        
-        if not empleados.exists():
+
+        # Obtener empleados activos con rostro registrado
+        from django.db.models import Q
+        empleados_qs = Empleado.objects.filter(
+            activo=True
+        ).filter(
+            Q(embedding_vector__isnull=False) | Q(embedding_rostro__isnull=False)
+        )
+
+        # S4: Búsqueda solo en la sucursal del quiosco si se especifica
+        if sucursal is not None:
+            empleados_qs = empleados_qs.filter(sucursal=sucursal)
+
+        empleados = list(empleados_qs)
+
+        if not empleados:
+            if sucursal is not None:
+                return None, 0.0, "No hay empleados registrados con reconocimiento facial en esta sucursal"
             return None, 0.0, "No hay empleados registrados con reconocimiento facial"
-        
+
         # Buscar coincidencia
         best_match = None
         best_confidence = 0.0
-        
+
         for empleado in empleados:
             known_encoding = empleado.get_face_encoding()
             if known_encoding is None:
                 continue
-            
+
             matches, confidence = FacialRecognitionService.compare_faces(
                 known_encoding,
                 unknown_encoding
             )
-            
+
             if matches and confidence > best_confidence:
                 best_match = empleado
                 best_confidence = confidence
-        
+
         if best_match:
             return best_match, best_confidence, f"Empleado reconocido con {best_confidence:.1f}% de confianza"
         else:
