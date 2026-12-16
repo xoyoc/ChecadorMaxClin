@@ -129,7 +129,7 @@ if db_engine and db_name:
             },
         }
     }
-    print(f"[32m✅ Conectando a PostgreSQL: {db_name}@{config('DB_HOST')}[0m")
+    print(f"[32m✅ Conectando a PostgreSQL: {db_name}@{db_host}[0m")
 else:
     # Default database configuration (SQLite for development)
     DATABASES = {
