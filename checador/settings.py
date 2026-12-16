@@ -35,7 +35,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = get_env('SECRET_KEY', default='')
+SECRET_KEY = get_env('SECRET_KEY', default='django-insecure-dummy-key-for-build-and-collectstatic')
 
 # === PERSONALIZACIÓN DE EMPRESA ===
 COMPANY_NAME = get_env('COMPANY_NAME', default='Sistema de Asistencias')
@@ -175,6 +175,7 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / get_env('STATIC_ROOT', default='staticfiles')
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
 # Solo incluir STATICFILES_DIRS si el directorio existe
 if os.path.exists(BASE_DIR / 'static'):
