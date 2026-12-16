@@ -112,6 +112,11 @@ class RegistroAsistencia(models.Model):
         default=fecha_mexico,
         verbose_name='Fecha'
     )
+    fecha_jornada = models.DateField(
+        default=fecha_mexico,
+        verbose_name='Fecha de Jornada',
+        db_index=True
+    )
     hora_entrada = models.TimeField(
         null=True,
         blank=True,
@@ -214,19 +219,24 @@ class RegistroAsistencia(models.Model):
     class Meta:
         verbose_name = 'Registro de Asistencia'
         verbose_name_plural = 'Registros de Asistencia'
-        ordering = ['-fecha', '-hora_entrada']
-        unique_together = ['empleado', 'fecha']
+        ordering = ['-fecha_jornada', '-hora_entrada']
+        # Removed unique_together to allow multiple shifts per day
+        indexes = [
+            models.Index(fields=['empleado', 'fecha_jornada']),
+            models.Index(fields=['empleado', 'fecha', 'hora_entrada']),
+        ]
 
     def __str__(self):
-        return f"{self.empleado.codigo_empleado} - {self.fecha}"
+        return f"{self.empleado.codigo_empleado} - {self.fecha_jornada}"
 
     def _obtener_turno_asignado(self):
         """Busca el turno asignado: primero en AsignacionTurno, luego fallback a Horario"""
         from horarios.models import AsignacionTurno
-        # 1. Buscar AsignacionTurno para empleado+fecha
+        f_jornada = self.fecha_jornada or self.fecha
+        # 1. Buscar AsignacionTurno para empleado+fecha_jornada
         try:
             asignacion = AsignacionTurno.objects.select_related('turno').get(
-                empleado=self.empleado, fecha=self.fecha
+                empleado=self.empleado, fecha=f_jornada
             )
             if asignacion.es_descanso:
                 return None
@@ -235,7 +245,7 @@ class RegistroAsistencia(models.Model):
             pass
 
         # 2. Fallback: buscar Horario con turno asociado
-        dia_semana = self.fecha.isoweekday()
+        dia_semana = f_jornada.isoweekday()
         try:
             horario = self.empleado.horarios.select_related('turno').get(
                 dia_semana=dia_semana, activo=True
@@ -254,10 +264,11 @@ class RegistroAsistencia(models.Model):
     def _obtener_horario_esperado(self):
         """Obtiene hora de entrada y tolerancia esperada: primero AsignacionTurno, luego Horario"""
         from horarios.models import AsignacionTurno
+        f_jornada = self.fecha_jornada or self.fecha
         # 1. Buscar AsignacionTurno
         try:
             asignacion = AsignacionTurno.objects.select_related('turno').get(
-                empleado=self.empleado, fecha=self.fecha
+                empleado=self.empleado, fecha=f_jornada
             )
             if asignacion.es_descanso or not asignacion.turno:
                 return None, None
@@ -266,7 +277,7 @@ class RegistroAsistencia(models.Model):
             pass
 
         # 2. Fallback: Horario por día de semana
-        dia_semana = self.fecha.isoweekday()
+        dia_semana = f_jornada.isoweekday()
         try:
             horario = self.empleado.horarios.get(dia_semana=dia_semana, activo=True)
             return horario.hora_entrada, horario.tolerancia_minutos
@@ -276,11 +287,12 @@ class RegistroAsistencia(models.Model):
     def calcular_horas_trabajadas(self):
         """Calcula las horas trabajadas si hay entrada y salida, restando break"""
         if self.hora_entrada and self.hora_salida:
-            entrada = datetime.combine(self.fecha, self.hora_entrada)
-            salida = datetime.combine(self.fecha, self.hora_salida)
+            f_jornada = self.fecha_jornada or self.fecha
+            entrada = datetime.combine(f_jornada, self.hora_entrada)
+            salida = datetime.combine(f_jornada, self.hora_salida)
 
-            # Si la salida es antes que la entrada, asumir que es el día siguiente
-            if salida < entrada:
+            # Si la salida es antes o igual que la entrada, asumir que es el día siguiente
+            if salida <= entrada:
                 salida += timedelta(days=1)
 
             diferencia = salida - entrada
@@ -294,6 +306,44 @@ class RegistroAsistencia(models.Model):
             self.horas_trabajadas = max(horas, 0)
             return self.horas_trabajadas
         return 0
+
+    def clean(self):
+        super().clean()
+        if self.hora_entrada and self.hora_salida:
+            f_jornada = self.fecha_jornada or self.fecha
+            entrada_dt = datetime.combine(f_jornada, self.hora_entrada)
+            salida_dt = datetime.combine(f_jornada, self.hora_salida)
+            if salida_dt <= entrada_dt:
+                salida_dt += timedelta(days=1)
+
+            overlapping = RegistroAsistencia.objects.filter(
+                empleado=self.empleado
+            ).exclude(pk=self.pk)
+            for r in overlapping:
+                if r.hora_entrada:
+                    r_jornada = r.fecha_jornada or r.fecha
+                    r_ent = datetime.combine(r_jornada, r.hora_entrada)
+                    r_sal = datetime.combine(r_jornada, r.hora_salida) if r.hora_salida else (r_ent + timedelta(hours=8))
+                    if r_sal <= r_ent:
+                        r_sal += timedelta(days=1)
+                    if max(entrada_dt, r_ent) < min(salida_dt, r_sal):
+                        raise ValidationError("Existe solapamiento con otro turno registrado para este empleado.")
+
+    def verificar_autocierre(self, ahora=None):
+        """Verifica si un turno abierto lleva más de 16 horas y lo marca como salida faltante"""
+        if self.hora_entrada and not self.hora_salida:
+            if not ahora:
+                ahora = timezone.now().astimezone(MEXICO_TZ)
+            f_jornada = self.fecha_jornada or self.fecha
+            entrada_dt = datetime.combine(f_jornada, self.hora_entrada).replace(tzinfo=MEXICO_TZ)
+            if (ahora - entrada_dt).total_seconds() > 16 * 3600:
+                self.dudoso = True
+                nota_autocierre = "Salida faltante: auto-cerrada por superar 16h sin salida."
+                if nota_autocierre not in self.notas:
+                    self.notas = (self.notas + "\n" if self.notas else "") + nota_autocierre
+                self.save()
+                return True
+        return False
 
     def verificar_retardo(self):
         """Verifica si el empleado llegó tarde según su horario asignado"""
