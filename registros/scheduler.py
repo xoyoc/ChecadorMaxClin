@@ -9,8 +9,10 @@ Jobs (zona horaria settings.TIME_ZONE = America/Mexico_City):
 - verificar_ausencias: cada 5 min. El comando decide por turno si ya toca
   alertar (hora_entrada + ATTENDANCE_ALERT_DELAY_MINUTES) y evita duplicados
   con AlertaAusencia.
-- reporte_semanal: viernes 11:30.
-- reporte_mensual: día 28 a las 11:30.
+- reporte_semanal: lunes 06:00, con la semana lunes-domingo ya cerrada.
+- reporte_mensual: día 1 a las 06:30, con el mes anterior completo.
+- marcar_salidas_faltantes: cada hora, marca como dudosas (salida faltante)
+  las jornadas abiertas con más de 16 h.
 - limpieza_job_executions: diario 00:00, purga el historial de
   DjangoJobExecution para que la tabla no crezca sin límite.
 
@@ -68,6 +70,12 @@ def _run_reporte_mensual():
 
 
 @close_old_connections
+def _run_marcar_salidas_faltantes():
+    from registros.models import marcar_salidas_faltantes
+    marcar_salidas_faltantes()
+
+
+@close_old_connections
 def _run_limpieza_job_executions():
     DjangoJobExecution.objects.delete_old_job_executions(JOB_EXECUTION_MAX_AGE_SECONDS)
 
@@ -98,17 +106,23 @@ def build_scheduler():
     )
     scheduler.add_job(
         _run_reporte_semanal,
-        trigger=CronTrigger(day_of_week='fri', hour=11, minute=30),
+        trigger=CronTrigger(day_of_week='mon', hour=6, minute=0),
         id='reporte_semanal',
         replace_existing=True,
         misfire_grace_time=60 * 60,
     )
     scheduler.add_job(
         _run_reporte_mensual,
-        trigger=CronTrigger(day=28, hour=11, minute=30),
+        trigger=CronTrigger(day=1, hour=6, minute=30),
         id='reporte_mensual',
         replace_existing=True,
         misfire_grace_time=60 * 60,
+    )
+    scheduler.add_job(
+        _run_marcar_salidas_faltantes,
+        trigger=CronTrigger(minute=15),
+        id='marcar_salidas_faltantes',
+        replace_existing=True,
     )
     scheduler.add_job(
         _run_limpieza_job_executions,

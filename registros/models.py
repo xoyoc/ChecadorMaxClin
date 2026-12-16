@@ -369,9 +369,11 @@ class RegistroAsistencia(models.Model):
         if self.hora_entrada and not self.hora_salida:
             if not ahora:
                 ahora = timezone.now().astimezone(MEXICO_TZ)
-            f_jornada = self.fecha_jornada or self.fecha
-            entrada_dt = datetime.combine(f_jornada, self.hora_entrada).replace(tzinfo=MEXICO_TZ)
+            # fecha = día calendario en que se marcó la entrada
+            entrada_dt = datetime.combine(self.fecha or self.fecha_jornada, self.hora_entrada).replace(tzinfo=MEXICO_TZ)
             if (ahora - entrada_dt).total_seconds() > 16 * 3600:
+                if self.dudoso and 'Salida faltante' in (self.notas or ''):
+                    return False
                 self.dudoso = True
                 nota_autocierre = "Salida faltante: auto-cerrada por superar 16h sin salida."
                 if nota_autocierre not in self.notas:
@@ -417,6 +419,20 @@ class RegistroAsistencia(models.Model):
             minutos = int((self.horas_trabajadas - horas) * 60)
             return f"{horas}h {minutos}m"
         return "0h 0m"
+
+
+def marcar_salidas_faltantes(ahora=None):
+    """Marca como dudosas ("salida faltante") las jornadas sin salida con más
+    de 16 h desde la entrada. Devuelve cuántas marcó."""
+    ahora = ahora or timezone.now().astimezone(MEXICO_TZ)
+    hoy = ahora.date()
+    abiertos = RegistroAsistencia.objects.filter(
+        hora_entrada__isnull=False,
+        hora_salida__isnull=True,
+        fecha__gte=hoy - timedelta(days=3),
+        fecha__lte=hoy,
+    )
+    return sum(1 for r in abiertos if r.verificar_autocierre(ahora=ahora))
 
 
 class AlertaAusencia(models.Model):

@@ -370,11 +370,15 @@ ATTENDANCE_ALERT_WINDOW_MINUTES = get_env('ATTENDANCE_ALERT_WINDOW_MINUTES', def
 # (App Platform no tiene cron del sistema). Solo un worker de gunicorn arranca
 # el scheduler gracias a un candado de archivo.
 #   - verificar_ausencias: cada 5 min
-#   - reporte semanal: viernes 11:30
-#   - reporte mensual: día 28 a las 11:30
+#   - reporte semanal: lunes 06:00 (semana lunes-domingo anterior)
+#   - reporte mensual: día 1 a las 06:30 (mes anterior completo)
+#   - marcar_salidas_faltantes: cada hora (jornadas abiertas > 16 h)
 # Poner SCHEDULER_AUTOSTART=True en el servicio web (app.yaml) o en .env para
 # probarlo con runserver.
 SCHEDULER_AUTOSTART = config('SCHEDULER_AUTOSTART', default=False, cast=bool)
 SCHEDULER_LOCK_FILE = config('SCHEDULER_LOCK_FILE', default='')
 APSCHEDULER_DATETIME_FORMAT = 'd/m/Y H:i:s'
 APSCHEDULER_RUN_NOW_TIMEOUT = 60  # segundos, para "Run selected jobs" del admin
+
+# Límite de checadas por quiosco y minuto (anti-repetición S6)
+KIOSK_RATE_LIMIT_PER_MINUTE = config('KIOSK_RATE_LIMIT_PER_MINUTE', default=30, cast=int)

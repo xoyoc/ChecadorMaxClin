@@ -427,23 +427,65 @@
             }
         });
 
+        // === Token de quiosco (S1) ===
+        // El admin da de alta la tablet en /admin/registros/quiosco/ y abre UNA
+        // vez la dirección /?kiosk=<token>. El token se guarda en la tablet y se
+        // quita de la barra de direcciones.
+        const KIOSK_KEY = 'kiosk_token';
+        function leerTokenQuiosco() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const nuevo = params.get('kiosk');
+                if (nuevo) {
+                    localStorage.setItem(KIOSK_KEY, nuevo);
+                    params.delete('kiosk');
+                    const qs = params.toString();
+                    history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : ''));
+                }
+                return localStorage.getItem(KIOSK_KEY);
+            } catch (e) {
+                return null;
+            }
+        }
+        const kioskToken = leerTokenQuiosco();
+        if (!kioskToken) {
+            setTimeout(() => showResult('error',
+                'Este dispositivo no está dado de alta como quiosco. Pide al administrador el enlace de configuración.'), 0);
+        }
+
+        function capturarCuadro() {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        }
+        const esperar = ms => new Promise(r => setTimeout(r, ms));
+
         // Capturar foto y enviar
         async function capturarYEnviar(tipo) {
             if (!stream) {
                 showResult('error', 'Por favor activa la cámara primero');
                 return;
             }
+            if (!kioskToken) {
+                showResult('error', 'Este dispositivo no está dado de alta como quiosco.');
+                return;
+            }
 
-            // Capturar frame del video
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-            // Convertir a blob
-            canvas.toBlob(async (blob) => {
+            // S3: 3 cuadros en ~0.3 s para la prueba de vida pasiva
+            const cuadros = [];
+            for (let i = 0; i < 3; i++) {
+                if (i > 0) await esperar(150);
+                cuadros.push(await capturarCuadro());
+            }
+            const blob = cuadros[cuadros.length - 1];
+
+            {
                 const formData = new FormData();
                 formData.append('foto', blob, 'captura.jpg');
                 formData.append('tipo', tipo);
+                cuadros.slice(0, -1).forEach((c, i) => formData.append('frames', c, `cuadro${i + 1}.jpg`));
 
                 loading.classList.remove('hidden');
                 resultDiv.classList.add('hidden');
@@ -457,8 +499,13 @@
 
                     const response = await fetch(endpoint, {
                         method: 'POST',
+                        headers: { 'X-Kiosk-Token': kioskToken },
                         body: formData
                     });
+                    if (response.status === 401 || response.status === 403) {
+                        showResult('error', 'Quiosco no autorizado o revocado. Pide al administrador un nuevo enlace de configuración.');
+                        return;
+                    }
 
                     const data = await response.json();
 
@@ -480,7 +527,7 @@
                     btnEntrada.disabled = false;
                     btnSalida.disabled = false;
                 }
-            }, 'image/jpeg', 0.95);
+            }
         }
 
         // Event listeners para botones

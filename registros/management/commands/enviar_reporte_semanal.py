@@ -1,10 +1,10 @@
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.core.mail import EmailMessage, get_connection
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.db.models import Sum, Count, Q, Avg
-from datetime import timedelta
+from datetime import date, timedelta
 import io
 import time
 import smtplib
@@ -12,6 +12,18 @@ import smtplib
 from empleados.models import Empleado
 from registros.models import RegistroAsistencia, ReporteDestinatario
 from horarios.models import AsignacionTurno
+
+
+def periodo_semana_cerrada(hoy):
+    """Lunes a domingo de la semana anterior a la de `hoy`."""
+    inicio = hoy - timedelta(days=hoy.weekday() + 7)
+    return inicio, inicio + timedelta(days=6)
+
+
+def periodo_mes_anterior(hoy):
+    """Primer y último día del mes anterior al de `hoy`."""
+    fin = hoy.replace(day=1) - timedelta(days=1)
+    return fin.replace(day=1), fin
 
 
 class Command(BaseCommand):
@@ -22,18 +34,33 @@ class Command(BaseCommand):
             '--tipo',
             type=str,
             default='semanal',
-            choices=['semanal', 'mensual'],
-            help='Tipo de reporte: semanal o mensual'
+            choices=['semanal', 'mensual', 'rango'],
+            help='semanal: semana lunes-domingo ya cerrada; mensual: mes anterior completo; rango: usar --fecha-inicio/--fecha-fin'
         )
+        parser.add_argument('--fecha-inicio', type=str, help='YYYY-MM-DD (solo --tipo rango)')
+        parser.add_argument('--fecha-fin', type=str, help='YYYY-MM-DD (solo --tipo rango)')
 
     def handle(self, *args, **options):
         tipo = options['tipo']
-        hoy = timezone.now().date()
+        hoy = timezone.localdate()  # America/Mexico_City
 
         if tipo == 'semanal':
-            self._enviar_semanal(hoy)
+            inicio, fin = periodo_semana_cerrada(hoy)
+            self._enviar_semanal(inicio, fin)
+        elif tipo == 'mensual':
+            inicio, fin = periodo_mes_anterior(hoy)
+            self._enviar_mensual(inicio, fin)
         else:
-            self._enviar_mensual(hoy)
+            if not options.get('fecha_inicio') or not options.get('fecha_fin'):
+                raise CommandError('--tipo rango requiere --fecha-inicio y --fecha-fin (YYYY-MM-DD)')
+            try:
+                inicio = date.fromisoformat(options['fecha_inicio'])
+                fin = date.fromisoformat(options['fecha_fin'])
+            except ValueError:
+                raise CommandError('Fechas inválidas; usa YYYY-MM-DD')
+            if fin < inicio:
+                raise CommandError('--fecha-fin debe ser igual o posterior a --fecha-inicio')
+            self._enviar_semanal(inicio, fin, titulo='Reporte de Asistencias')
     
     def _enviar_email_directo(self, subject, body, to_emails, attachment=None, filename=None):
         """Envía email usando smtplib directamente para evitar problemas con Django SMTP backend"""
@@ -140,10 +167,10 @@ class Command(BaseCommand):
         # Días con registro de entrada
         registros = RegistroAsistencia.objects.filter(
             empleado=empleado,
-            fecha__gte=fecha_inicio,
-            fecha__lte=fecha_fin,
+            fecha_jornada__gte=fecha_inicio,
+            fecha_jornada__lte=fecha_fin,
             hora_entrada__isnull=False
-        ).values_list('fecha', flat=True)
+        ).values_list('fecha_jornada', flat=True)
         
         fechas_con_turno = set(asignaciones)
         fechas_con_registro = set(registros)
@@ -163,7 +190,7 @@ class Command(BaseCommand):
             total_faltas += self._calcular_faltas_empleado(empleado, fecha_inicio, fecha_fin)
 
         # Tasa de asistencia
-        dias_laborales = registros.values('fecha').distinct().count()
+        dias_laborales = registros.values('fecha_jornada').distinct().count()
         if dias_laborales > 0 and total_empleados > 0:
             esperados = dias_laborales * total_empleados
             tasa_asistencia = (total_registros / esperados) * 100 if esperados > 0 else 0
@@ -203,21 +230,17 @@ class Command(BaseCommand):
             'asistencia_perfecta': asistencia_perfecta,
         }
 
-    def _enviar_semanal(self, hoy):
-        """Envía el reporte semanal"""
+    def _enviar_semanal(self, inicio_semana, fin_semana, titulo='Reporte Semanal de Asistencias'):
+        """Envía el reporte de un periodo (semana cerrada o rango)"""
         destinatarios = self._obtener_destinatarios('semanal')
         if not destinatarios.exists():
             self.stdout.write(self.style.WARNING('No hay destinatarios activos para reporte semanal.'))
             return
 
-        # Calcular lunes a viernes de esta semana
-        inicio_semana = hoy - timedelta(days=hoy.weekday())  # Lunes
-        fin_semana = inicio_semana + timedelta(days=4)  # Viernes
-
         empleados_activos = Empleado.objects.filter(activo=True)
         registros = RegistroAsistencia.objects.filter(
-            fecha__gte=inicio_semana,
-            fecha__lte=fin_semana,
+            fecha_jornada__gte=inicio_semana,
+            fecha_jornada__lte=fin_semana,
             empleado__activo=True
         ).select_related('empleado', 'empleado__user')
 
@@ -232,7 +255,7 @@ class Command(BaseCommand):
         excel_buffer = self._generar_excel_semanal(empleados_activos, registros, inicio_semana, fin_semana)
 
         emails = [d.email for d in destinatarios]
-        subject = f'Reporte Semanal de Asistencias ({inicio_semana.strftime("%d/%m")} - {fin_semana.strftime("%d/%m/%Y")})'
+        subject = f'{titulo} ({inicio_semana.strftime("%d/%m")} - {fin_semana.strftime("%d/%m/%Y")})'
         filename = f'reporte_semanal_{inicio_semana.strftime("%Y_%m_%d")}.xlsx'
         
         if self._enviar_email_directo(subject, html_content, emails, excel_buffer.getvalue(), filename):
@@ -240,24 +263,17 @@ class Command(BaseCommand):
                 f'Reporte semanal enviado a {len(emails)} destinatario(s).'
             ))
 
-    def _enviar_mensual(self, hoy):
-        """Envía el reporte mensual con adjunto Excel"""
+    def _enviar_mensual(self, inicio_mes, fin_mes):
+        """Envía el reporte mensual (mes anterior completo) con adjunto Excel"""
         destinatarios = self._obtener_destinatarios('mensual')
         if not destinatarios.exists():
             self.stdout.write(self.style.WARNING('No hay destinatarios activos para reporte mensual.'))
             return
 
-        # Mes completo
-        inicio_mes = hoy.replace(day=1)
-        if hoy.month == 12:
-            fin_mes = hoy.replace(year=hoy.year + 1, month=1, day=1) - timedelta(days=1)
-        else:
-            fin_mes = hoy.replace(month=hoy.month + 1, day=1) - timedelta(days=1)
-
         empleados_activos = Empleado.objects.filter(activo=True).select_related('user')
         registros = RegistroAsistencia.objects.filter(
-            fecha__gte=inicio_mes,
-            fecha__lte=fin_mes,
+            fecha_jornada__gte=inicio_mes,
+            fecha_jornada__lte=fin_mes,
             empleado__activo=True
         ).select_related('empleado', 'empleado__user')
 
@@ -266,7 +282,7 @@ class Command(BaseCommand):
         stats['fin_mes'] = fin_mes
         meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
                  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-        stats['nombre_mes'] = meses[hoy.month]
+        stats['nombre_mes'] = meses[inicio_mes.month]
         stats['company_name'] = settings.COMPANY_NAME
 
         html_content = render_to_string('emails/reporte_mensual.html', stats)
@@ -275,8 +291,8 @@ class Command(BaseCommand):
         excel_buffer = self._generar_excel(empleados_activos, registros, inicio_mes, fin_mes)
 
         emails = [d.email for d in destinatarios]
-        subject = f'Reporte Mensual de Asistencias - {stats["nombre_mes"]} {hoy.year}'
-        filename = f'reporte_asistencias_{hoy.strftime("%Y_%m")}.xlsx'
+        subject = f'Reporte Mensual de Asistencias - {stats["nombre_mes"]} {inicio_mes.year}'
+        filename = f'reporte_asistencias_{inicio_mes.strftime("%Y_%m")}.xlsx'
         
         if self._enviar_email_directo(subject, html_content, emails, excel_buffer.getvalue(), filename):
             self.stdout.write(self.style.SUCCESS(

@@ -35,8 +35,17 @@ def calcular_faltas_empleado(empleado, fecha_inicio, fecha_fin):
     return len(fechas_con_turno - fechas_con_registro)
 
 
+# Topes 2027 (reforma LFT): jornada semanal máxima y horas extra dobles por
+# semana. Ajustar aquí cuando cambie el tope (40 h en 2030).
+JORNADA_SEMANAL_MAX_HORAS = 46.0
+HORAS_EXTRA_DOBLES_MAX = 9.0
+
+
 def calcular_horas_extra_semana(empleado, fecha_inicio, fecha_fin):
-    """Calcula horas normales, dobles y triples por semana (2027 rules: 46h regular, 9h double max)."""
+    """Horas normales, dobles y triples del periodo, aplicando los topes por
+    semana ISO (lunes a domingo) según fecha_jornada. Un periodo mensual se
+    reparte en sus semanas; las semanas parciales se topan con lo que caiga
+    dentro del periodo."""
     if isinstance(fecha_inicio, str):
         fecha_inicio = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
     if isinstance(fecha_fin, str):
@@ -48,19 +57,26 @@ def calcular_horas_extra_semana(empleado, fecha_inicio, fecha_fin):
         fecha_jornada__lte=fecha_fin,
         hora_entrada__isnull=False,
         hora_salida__isnull=False
-    )
+    ).only('fecha_jornada', 'horas_trabajadas')
 
-    total_horas = sum(r.horas_trabajadas for r in registros)
-    horas_normales = min(total_horas, 46.0)
-    excedente = max(total_horas - 46.0, 0.0)
-    horas_dobles = min(excedente, 9.0)
-    horas_triples = max(excedente - 9.0, 0.0)
+    por_semana = {}
+    for r in registros:
+        clave = r.fecha_jornada.isocalendar()[:2]
+        por_semana[clave] = por_semana.get(clave, 0.0) + (r.horas_trabajadas or 0.0)
+
+    total = normales = dobles = triples = 0.0
+    for horas in por_semana.values():
+        total += horas
+        normales += min(horas, JORNADA_SEMANAL_MAX_HORAS)
+        excedente = max(horas - JORNADA_SEMANAL_MAX_HORAS, 0.0)
+        dobles += min(excedente, HORAS_EXTRA_DOBLES_MAX)
+        triples += max(excedente - HORAS_EXTRA_DOBLES_MAX, 0.0)
 
     return {
-        'horas_totales': round(total_horas, 2),
-        'horas_normales': round(horas_normales, 2),
-        'horas_dobles': round(horas_dobles, 2),
-        'horas_triples': round(horas_triples, 2),
+        'horas_totales': round(total, 2),
+        'horas_normales': round(normales, 2),
+        'horas_dobles': round(dobles, 2),
+        'horas_triples': round(triples, 2),
     }
 
 

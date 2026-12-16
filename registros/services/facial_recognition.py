@@ -211,77 +211,68 @@ class FacialRecognitionService:
         return True, "Prueba de vida pasiva superada"
 
     @staticmethod
+    def _mejor_coincidencia(empleados, unknown_encoding):
+        """Compara contra todos los empleados en una sola llamada vectorizada.
+        Devuelve (empleado, confianza) o (None, 0.0)."""
+        candidatos, vectores = [], []
+        for empleado in empleados:
+            known = empleado.get_face_encoding()
+            if known is not None and len(known) == len(unknown_encoding):
+                candidatos.append(empleado)
+                vectores.append(known)
+        if not candidatos:
+            return None, 0.0
+        distancias = face_recognition.face_distance(np.array(vectores), unknown_encoding)
+        idx = int(np.argmin(distancias))
+        distancia = float(distancias[idx])
+        if distancia > FacialRecognitionService.FACE_TOLERANCE:
+            return None, 0.0
+        confianza = max(0.0, min(100.0, (1 - distancia) * 100))
+        return candidatos[idx], confianza
+
+    @staticmethod
     def recognize_employee(image_or_images, sucursal=None) -> Tuple[Optional[Empleado], float, str]:
         """
-        Intenta reconocer a un empleado en una imagen o secuencia de cuadros,
-        aplicando prueba de vida pasiva y restringiendo búsqueda a la sucursal del quiosco (S4).
+        Reconoce a un empleado en una imagen (o en el último de varios cuadros).
 
-        Args:
-            image_or_images: numpy array (imagen única) o lista de numpy arrays (cuadros para liveness)
-            sucursal: Instancia de Sucursal opcional para limitar la búsqueda
+        La prueba de vida de varios cuadros NO se hace aquí: la vista la evalúa
+        aparte con validate_passive_liveness y, si duda, marca la checada como
+        dudosa en lugar de rechazarla (S3/S5).
 
-        Returns:
-            Tupla (empleado o None, confianza, mensaje)
+        S4: si hay sucursal, primero busca entre los empleados de esa sucursal;
+        si no hay coincidencia, busca en el resto (empleados que cubren otra
+        sede o que aún no tienen sucursal asignada).
         """
-        # Validar prueba de vida pasiva
-        liveness_valid, liveness_msg = FacialRecognitionService.validate_passive_liveness(image_or_images)
-        if not liveness_valid:
-            return None, 0.0, liveness_msg
-
-        # Obtener la imagen principal para extraer encoding (el último cuadro o imagen única)
-        if isinstance(image_or_images, list):
+        if isinstance(image_or_images, (list, tuple)):
+            if not image_or_images:
+                return None, 0.0, "No se proporcionó imagen"
             target_image = image_or_images[-1]
         else:
             target_image = image_or_images
 
-        # Extraer encoding de la imagen
         unknown_encoding, message = FacialRecognitionService.extract_face_encoding(target_image)
-
         if unknown_encoding is None:
             return None, 0.0, message
 
-        # Obtener empleados activos con rostro registrado
-        from django.db.models import Q
-        empleados_qs = Empleado.objects.filter(
-            activo=True
-        ).filter(
-            Q(embedding_vector__isnull=False) | Q(embedding_rostro__isnull=False)
-        )
+        base = Empleado.objects.filter(activo=True, embedding_vector__isnull=False)
 
-        # S4: Búsqueda solo en la sucursal del quiosco si se especifica
         if sucursal is not None:
-            empleados_qs = empleados_qs.filter(sucursal=sucursal)
-
-        empleados = list(empleados_qs)
-
-        if not empleados:
-            if sucursal is not None:
-                return None, 0.0, "No hay empleados registrados con reconocimiento facial en esta sucursal"
-            return None, 0.0, "No hay empleados registrados con reconocimiento facial"
-
-        # Buscar coincidencia
-        best_match = None
-        best_confidence = 0.0
-
-        for empleado in empleados:
-            known_encoding = empleado.get_face_encoding()
-            if known_encoding is None:
-                continue
-
-            matches, confidence = FacialRecognitionService.compare_faces(
-                known_encoding,
-                unknown_encoding
+            empleado, confianza = FacialRecognitionService._mejor_coincidencia(
+                base.filter(sucursal=sucursal), unknown_encoding
             )
-
-            if matches and confidence > best_confidence:
-                best_match = empleado
-                best_confidence = confidence
-
-        if best_match:
-            return best_match, best_confidence, f"Empleado reconocido con {best_confidence:.1f}% de confianza"
+            if empleado is None:
+                empleado, confianza = FacialRecognitionService._mejor_coincidencia(
+                    base.exclude(sucursal=sucursal), unknown_encoding
+                )
         else:
-            return None, 0.0, "No se encontró coincidencia con ningún empleado registrado"
-    
+            empleado, confianza = FacialRecognitionService._mejor_coincidencia(base, unknown_encoding)
+
+        if empleado is not None:
+            return empleado, confianza, f"Empleado reconocido con {confianza:.1f}% de confianza"
+        if not base.exists():
+            return None, 0.0, "No hay empleados registrados con reconocimiento facial"
+        return None, 0.0, "No se encontró coincidencia con ningún empleado registrado"
+
     @staticmethod
     def register_employee_face(empleado: Empleado, image_file) -> Tuple[bool, str]:
         """

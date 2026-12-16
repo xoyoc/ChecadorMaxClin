@@ -56,22 +56,23 @@ class SchedulerConfigurationTests(TestCase):
         job_ids = {job.id for job in build_scheduler().get_jobs()}
         self.assertEqual(
             job_ids,
-            {'verificar_ausencias', 'reporte_semanal', 'reporte_mensual', 'limpieza_job_executions'},
+            {'verificar_ausencias', 'reporte_semanal', 'reporte_mensual',
+             'marcar_salidas_faltantes', 'limpieza_job_executions'},
         )
 
     def test_verificar_ausencias_every_5_minutes(self):
         self.assertIn("minute='*/5'", self._trigger('verificar_ausencias'))
 
-    def test_reporte_semanal_friday_1130(self):
+    def test_reporte_semanal_monday_0600(self):
         trigger = self._trigger('reporte_semanal')
-        self.assertIn("day_of_week='fri'", trigger)
-        self.assertIn("hour='11'", trigger)
-        self.assertIn("minute='30'", trigger)
+        self.assertIn("day_of_week='mon'", trigger)
+        self.assertIn("hour='6'", trigger)
+        self.assertIn("minute='0'", trigger)
 
-    def test_reporte_mensual_day_28_1130(self):
+    def test_reporte_mensual_day_1_0630(self):
         trigger = self._trigger('reporte_mensual')
-        self.assertIn("day='28'", trigger)
-        self.assertIn("hour='11'", trigger)
+        self.assertIn("day='1'", trigger)
+        self.assertIn("hour='6'", trigger)
         self.assertIn("minute='30'", trigger)
 
     def test_uses_mexico_city_timezone(self):
@@ -162,7 +163,8 @@ class KioskAuthApiTest(APITestCase):
 
     def _get_image(self, name="face.jpg"):
         tiny_jpeg = base64.b64decode(b'/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=')
-        return SimpleUploadedFile(name, tiny_jpeg, content_type="image/jpeg")
+        # Bytes distintos en cada llamada: una cámara real nunca repite la foto exacta
+        return SimpleUploadedFile(name, tiny_jpeg + os.urandom(8), content_type="image/jpeg")
 
     def test_marcar_entrada_requires_valid_kiosk_token(self):
         """Sin token: 401/403. Token inválido: 401/403."""
@@ -287,7 +289,9 @@ class KioskAuthApiTest(APITestCase):
 
         url = '/api/registros/marcar_entrada/'
         img1 = self._get_image()
-        img2 = self._get_image()
+        img1.seek(0)
+        img2 = SimpleUploadedFile("face2.jpg", img1.read(), content_type="image/jpeg")
+        img1.seek(0)
 
         r1 = self.client.post(
             url,
