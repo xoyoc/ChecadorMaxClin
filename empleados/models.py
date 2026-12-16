@@ -1,6 +1,5 @@
 from django.db import models
 from django.contrib.auth.models import User
-import pickle
 import numpy as np
 
 from checador.storage_backends import MediaStorage
@@ -30,7 +29,7 @@ class Empleado(models.Model):
         null=True,
         blank=True,
         verbose_name='Encoding Facial (Binary)'
-    )  # Para almacenar el encoding facial legacy
+    )  # Legacy (pickle). Ya no se usa; se vacía en la migración 0005
     embedding_vector = models.JSONField(
         null=True,
         blank=True,
@@ -84,29 +83,17 @@ class Empleado(models.Model):
         return f"{self.codigo_empleado} - {self.user.get_full_name() or self.user.username}"
 
     def set_face_encoding(self, encoding_array):
-        """Guarda el encoding facial como lista JSON o bytes"""
-        if encoding_array is not None:
-            if isinstance(encoding_array, np.ndarray):
-                self.embedding_vector = encoding_array.tolist()
-            elif isinstance(encoding_array, list):
-                self.embedding_vector = encoding_array
-            else:
-                self.embedding_vector = list(encoding_array)
-            # Mantener respaldo binario opcional para compatibilidad
-            try:
-                self.embedding_rostro = pickle.dumps(encoding_array) if isinstance(encoding_array, np.ndarray) else None
-            except Exception:
-                pass
+        """Guarda el encoding facial como lista de 128 flotantes (sin pickle)."""
+        if encoding_array is None:
+            return
+        self.embedding_vector = [float(x) for x in np.asarray(encoding_array, dtype=float).ravel()]
+        # El binario con pickle ya no se escribe ni se lee (migración 0005 lo convirtió).
+        self.embedding_rostro = None
 
     def get_face_encoding(self):
-        """Recupera el encoding facial como numpy array desde embedding_vector o embedding_rostro"""
+        """Recupera el encoding facial como numpy array desde embedding_vector."""
         if self.embedding_vector:
-            return np.array(self.embedding_vector, dtype=float)
-        elif self.embedding_rostro:
-            try:
-                return pickle.loads(self.embedding_rostro)
-            except Exception:
-                return None
+            return np.asarray(self.embedding_vector, dtype=float)
         return None
 
     @property
@@ -117,4 +104,4 @@ class Empleado(models.Model):
     @property
     def tiene_rostro_registrado(self):
         """Verifica si el empleado tiene un rostro registrado"""
-        return bool(self.embedding_vector or self.embedding_rostro)
+        return bool(self.embedding_vector)

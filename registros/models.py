@@ -4,6 +4,7 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 
 from checador.storage_backends import MediaStorage
 from empleados.models import Empleado
@@ -87,6 +88,36 @@ class RegistroAuditoria(models.Model):
 
     def __str__(self):
         return f"Auditoría Registro {self.registro.id} por {self.usuario}"
+
+
+# Campos de RegistroAsistencia que se guardan en la bitácora (S7)
+CAMPOS_AUDITADOS = (
+    'empleado_id', 'fecha', 'fecha_jornada', 'hora_entrada', 'hora_salida',
+    'retardo', 'justificado', 'dudoso', 'notas', 'sucursal_id', 'quiosco_id',
+)
+
+
+def instantanea_registro(registro):
+    """Devuelve un dict serializable con los campos auditados del registro."""
+    datos = {}
+    for campo in CAMPOS_AUDITADOS:
+        valor = getattr(registro, campo, None)
+        datos[campo] = valor.isoformat() if hasattr(valor, 'isoformat') else valor
+    return datos
+
+
+def registrar_auditoria(registro, usuario, valor_anterior, motivo):
+    """Guarda en la bitácora un cambio a un registro si algún campo cambió."""
+    valor_nuevo = instantanea_registro(registro)
+    if valor_anterior == valor_nuevo:
+        return None
+    return RegistroAuditoria.objects.create(
+        registro=registro,
+        usuario=usuario if getattr(usuario, 'is_authenticated', False) else None,
+        valor_anterior=valor_anterior,
+        valor_nuevo=valor_nuevo,
+        motivo=motivo,
+    )
 
 
 def fecha_mexico():
@@ -175,8 +206,12 @@ class RegistroAsistencia(models.Model):
     )
     dudoso = models.BooleanField(
         default=False,
-        verbose_name='Dudoso'
+        verbose_name='Dudoso',
+        help_text='Checada a revisar: confianza en zona gris, prueba de vida dudosa o salida faltante'
     )
+    # SHA-256 de la foto de entrada y de salida (S6: rechazar imágenes ya usadas)
+    foto_hash = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    foto_hash_salida = models.CharField(max_length=64, blank=True, default='', db_index=True)
 
     # Ubicación (opcional para GPS)
     ubicacion = models.CharField(

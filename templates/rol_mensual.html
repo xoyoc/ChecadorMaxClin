@@ -173,7 +173,7 @@
         <select name="sucursal" class="px-3 py-1 border rounded text-sm">
             <option value="">Todas las sucursales</option>
             {% for s in sucursales %}
-                <option value="{{ s }}" {% if s == sucursal_selected %}selected{% endif %}>{{ s }}</option>
+                <option value="{{ s.id }}" {% if s.id|stringformat:"s" == sucursal_selected %}selected{% endif %}>{{ s.nombre }}</option>
             {% endfor %}
         </select>
         <select name="departamento" class="px-3 py-1 border rounded text-sm">

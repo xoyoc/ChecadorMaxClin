@@ -121,7 +121,7 @@ if db_engine and db_name:
             'NAME': db_name,
             'USER': config('DB_USER'),
             'PASSWORD': config('DB_PASSWORD'),
-            'HOST': config('DB_HOST'),
+            'HOST': config('DB_HOST', default=None),
             'PORT': config('DB_PORT', cast=int),
             'OPTIONS': {
                 'sslmode': 'require',
@@ -213,7 +213,7 @@ if 'RENDER' in os.environ:
 
 # CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
-    'https://checador-sq-app-7ssnh.ondigitalocean.app',
+    'https://checador-maxclin-app-7ssnh.ondigitalocean.app',
 ]
 
 # Add dynamically from environment if available
@@ -277,7 +277,7 @@ CORS_ALLOWED_ORIGINS = [
     'http://127.0.0.1:3000',
     'http://localhost:8080',
     'http://127.0.0.1:8080',
-    'https://checador-sq-app-7ssnh.ondigitalocean.app',
+    'https://checador-maxclin-app-7ssnh.ondigitalocean.app',
 ]
 
 CORS_ALLOW_CREDENTIALS = True

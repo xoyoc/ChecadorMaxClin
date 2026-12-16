@@ -13,7 +13,7 @@ import json
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from empleados.models import Empleado
-from registros.models import RegistroAsistencia
+from registros.models import RegistroAsistencia, Sucursal
 from horarios.models import Turno, AsignacionTurno, Horario
 
 
@@ -214,7 +214,7 @@ def dashboard_view(request):
         context['registros_hoy'] = RegistroAsistencia.objects.filter(fecha=hoy).count()
         context['empleados_sin_rostro'] = Empleado.objects.filter(
             activo=True,
-            embedding_rostro__isnull=True
+            embedding_vector__isnull=True
         ).count()
     
     return render(request, 'dashboard.html', context)
@@ -234,25 +234,26 @@ def crear_empleado_view(request):
         codigo_empleado = request.POST.get('codigo_empleado')
         departamento = request.POST.get('departamento')
         puesto = request.POST.get('puesto')
-        sucursal = request.POST.get('sucursal')
+        sucursal_id = request.POST.get('sucursal')
+        sucursal = Sucursal.objects.filter(pk=sucursal_id, activa=True).first() if sucursal_id else None
         horas_semana = request.POST.get('horas_semana', 40)
         fecha_ingreso = request.POST.get('fecha_ingreso')
         
         # Validaciones
         if password != password_confirm:
             messages.error(request, 'Las contraseñas no coinciden.')
-            return render(request, 'empleados/crear.html', {'data': request.POST})
+            return render(request, 'empleados/crear.html', {'data': request.POST, 'sucursales': Sucursal.objects.filter(activa=True)})
         if User.objects.filter(username=username).exists():
             messages.error(request, 'El nombre de usuario ya existe.')
-            return render(request, 'empleados/crear.html', {'data': request.POST})
+            return render(request, 'empleados/crear.html', {'data': request.POST, 'sucursales': Sucursal.objects.filter(activa=True)})
         
         if email and User.objects.filter(email=email).exists():
             messages.error(request, 'El correo electrónico ya está registrado.')
-            return render(request, 'empleados/crear.html', {'data': request.POST})
+            return render(request, 'empleados/crear.html', {'data': request.POST, 'sucursales': Sucursal.objects.filter(activa=True)})
         
         if Empleado.objects.filter(codigo_empleado=codigo_empleado).exists():
             messages.error(request, 'El código de empleado ya está en uso.')
-            return render(request, 'empleados/crear.html', {'data': request.POST})
+            return render(request, 'empleados/crear.html', {'data': request.POST, 'sucursales': Sucursal.objects.filter(activa=True)})
         
         try:
             # Crear usuario
@@ -270,7 +271,7 @@ def crear_empleado_view(request):
                 codigo_empleado=codigo_empleado,
                 departamento=departamento,
                 puesto=puesto or '',
-                sucursal=sucursal or '',
+                sucursal=sucursal,
                 horas_semana=int(horas_semana),
                 fecha_ingreso=fecha_ingreso if fecha_ingreso else None
             )
@@ -280,9 +281,9 @@ def crear_empleado_view(request):
             
         except Exception as e:
             messages.error(request, f'Error al crear el empleado: {str(e)}')
-            return render(request, 'empleados/crear.html', {'data': request.POST})
+            return render(request, 'empleados/crear.html', {'data': request.POST, 'sucursales': Sucursal.objects.filter(activa=True)})
     
-    return render(request, 'empleados/crear.html')
+    return render(request, 'empleados/crear.html', {'sucursales': Sucursal.objects.filter(activa=True)})
 
 
 @login_required
@@ -488,8 +489,8 @@ def rol_mensual_view(request):
 
     # Filtrar empleados
     empleados = Empleado.objects.filter(activo=True).select_related('user')
-    if sucursal:
-        empleados = empleados.filter(sucursal__icontains=sucursal)
+    if sucursal.isdigit():
+        empleados = empleados.filter(sucursal_id=int(sucursal))
     if departamento:
         empleados = empleados.filter(departamento__icontains=departamento)
     empleados = empleados.order_by('codigo_empleado')
@@ -525,7 +526,7 @@ def rol_mensual_view(request):
         grid.append(row)
 
     turnos = Turno.objects.filter(activo=True)
-    sucursales = Empleado.objects.filter(activo=True).values_list('sucursal', flat=True).distinct()
+    sucursales = Sucursal.objects.filter(activa=True)
     departamentos = Empleado.objects.filter(activo=True).values_list('departamento', flat=True).distinct()
 
     context = {
