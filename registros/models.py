@@ -1,13 +1,92 @@
+import hashlib
 from django.db import models
 from django.utils import timezone
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from django.contrib.auth.models import User
 
 from checador.storage_backends import MediaStorage
 from empleados.models import Empleado
 
 # Zona horaria de México
 MEXICO_TZ = ZoneInfo('America/Mexico_City')
+
+
+class Sucursal(models.Model):
+    """Modelo para representar una sucursal del sistema"""
+    nombre = models.CharField(max_length=100, unique=True, verbose_name='Nombre')
+    direccion = models.TextField(blank=True, null=True, verbose_name='Dirección')
+    zona_horaria = models.CharField(max_length=50, default='America/Mexico_City', verbose_name='Zona Horaria')
+    activa = models.BooleanField(default=True, verbose_name='Activa')
+    latitud = models.FloatField(blank=True, null=True, verbose_name='Latitud')
+    longitud = models.FloatField(blank=True, null=True, verbose_name='Longitud')
+    radio_metros = models.IntegerField(default=100, verbose_name='Radio en metros')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Fecha de creación')
+
+    class Meta:
+        verbose_name = 'Sucursal'
+        verbose_name_plural = 'Sucursales'
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
+class Quiosco(models.Model):
+    """Modelo para representar un quiosco de registro en una sucursal"""
+    sucursal = models.ForeignKey(
+        Sucursal,
+        on_delete=models.CASCADE,
+        related_name='quioscos',
+        verbose_name='Sucursal'
+    )
+    nombre = models.CharField(max_length=100, verbose_name='Nombre')
+    token_hash = models.CharField(max_length=64, unique=True, verbose_name='Hash del token')
+    ultimo_uso = models.DateTimeField(blank=True, null=True, verbose_name='Último uso')
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Fecha de creación')
+
+    class Meta:
+        verbose_name = 'Quiosco'
+        verbose_name_plural = 'Quioscos'
+        ordering = ['sucursal', 'nombre']
+
+    @staticmethod
+    def hash_token(raw_token):
+        """Genera hash SHA256 del token crudo"""
+        return hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+
+    def __str__(self):
+        return f"{self.nombre} ({self.sucursal.nombre})"
+
+
+class RegistroAuditoria(models.Model):
+    """Modelo para auditoría de cambios en registros de asistencia"""
+    registro = models.ForeignKey(
+        'RegistroAsistencia',
+        on_delete=models.CASCADE,
+        related_name='auditorias',
+        verbose_name='Registro de Asistencia'
+    )
+    usuario = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name='Usuario'
+    )
+    fecha_modificacion = models.DateTimeField(auto_now_add=True, verbose_name='Fecha de modificación')
+    valor_anterior = models.JSONField(verbose_name='Valor anterior')
+    valor_nuevo = models.JSONField(verbose_name='Valor nuevo')
+    motivo = models.TextField(verbose_name='Motivo')
+
+    class Meta:
+        verbose_name = 'Registro de Auditoría'
+        verbose_name_plural = 'Registros de Auditoría'
+        ordering = ['-fecha_modificacion']
+
+    def __str__(self):
+        return f"Auditoría Registro {self.registro.id} por {self.usuario}"
 
 
 def fecha_mexico():
@@ -65,6 +144,33 @@ class RegistroAsistencia(models.Model):
         blank=True,
         verbose_name='Confianza del Reconocimiento',
         help_text='Porcentaje de confianza del reconocimiento facial'
+    )
+    quiosco = models.ForeignKey(
+        Quiosco,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='registros',
+        verbose_name='Quiosco'
+    )
+    sucursal = models.ForeignKey(
+        Sucursal,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='registros',
+        verbose_name='Sucursal'
+    )
+    foto_evidencia = models.ImageField(
+        storage=MediaStorage(),
+        upload_to='asistencias/evidencia/',
+        null=True,
+        blank=True,
+        verbose_name='Foto de Evidencia'
+    )
+    dudoso = models.BooleanField(
+        default=False,
+        verbose_name='Dudoso'
     )
 
     # Ubicación (opcional para GPS)
@@ -228,13 +334,37 @@ class RegistroAsistencia(models.Model):
         return "0h 0m"
 
 
+class AlertaAusencia(models.Model):
+    """Registro de alertas de ausencia enviadas, evita duplicados en el mismo día por turno"""
+
+    turno = models.ForeignKey(
+        'horarios.Turno',
+        on_delete=models.CASCADE,
+        related_name='alertas_ausencia',
+        verbose_name='Turno'
+    )
+    fecha = models.DateField(verbose_name='Fecha')
+    empleados_ausentes = models.IntegerField(default=0, verbose_name='Empleados Ausentes')
+    fecha_envio = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Alerta de Ausencia'
+        verbose_name_plural = 'Alertas de Ausencia'
+        unique_together = ['turno', 'fecha']
+        ordering = ['-fecha']
+
+    def __str__(self):
+        return f"Alerta {self.turno} — {self.fecha} ({self.empleados_ausentes} ausentes)"
+
+
 class ReporteDestinatario(models.Model):
     """Modelo para configurar destinatarios de reportes automáticos"""
 
     TIPO_REPORTE_CHOICES = [
         ('semanal', 'Semanal'),
         ('mensual', 'Mensual'),
-        ('ambos', 'Ambos'),
+        ('ausencias', 'Alertas de Ausencia'),
+        ('ambos', 'Todos (Semanal + Mensual + Ausencias)'),
     ]
 
     nombre = models.CharField(max_length=100, verbose_name='Nombre')

@@ -33,11 +33,13 @@ class Empleado(models.Model):
     )  # Para almacenar el encoding facial
 
     # Información laboral
-    sucursal = models.CharField(
-        max_length=100,
-        verbose_name='Sucursal',
+    sucursal = models.ForeignKey(
+        'registros.Sucursal',
+        on_delete=models.SET_NULL,
+        null=True,
         blank=True,
-        null=True
+        related_name='empleados',
+        verbose_name='Sucursal'
     )
     horas_semana = models.IntegerField(
         default=40,
