@@ -112,6 +112,7 @@ WSGI_APPLICATION = 'checador.wsgi.application'
 # Check if we have PostgreSQL configuration in .env
 db_engine = config('DB_ENGINE', default=None)
 db_name = config('DB_NAME', default=None)
+db_host = config('DB_HOST', default=None)
 
 if db_engine and db_name:
     # Use PostgreSQL from .env
@@ -121,7 +122,7 @@ if db_engine and db_name:
             'NAME': db_name,
             'USER': config('DB_USER'),
             'PASSWORD': config('DB_PASSWORD'),
-            'HOST': config('DB_HOST', default=None),
+            'HOST': db_host,
             'PORT': config('DB_PORT', cast=int),
             'OPTIONS': {
                 'sslmode': 'require',
