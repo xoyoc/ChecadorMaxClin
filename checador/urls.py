@@ -36,6 +36,7 @@ urlpatterns = [
     # Vistas de empleados y registros (staff)
     path('empleados/', views.empleados_lista_view, name='empleados_lista'),
     path('empleados/crear/', views.crear_empleado_view, name='crear_empleado'),
+    path('empleados/<int:empleado_id>/eliminar-rostro/', views.eliminar_rostro_view, name='eliminar_rostro'),
     path('registros/', views.registros_lista_view, name='registros_lista'),
     
     # Marcar asistencia

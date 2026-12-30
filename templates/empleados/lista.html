@@ -90,6 +90,16 @@
                                         <a href="{% url 'empleados:register_face' empleado.pk %}" class="text-green-600 hover:text-green-800" title="Registrar Rostro">
                                             <i class="fas fa-user-circle"></i>
                                         </a>
+                                    {% else %}
+                                        <form method="POST"
+                                              action="{% url 'eliminar_rostro' empleado.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"
+                                              data-nombre="{{ empleado.nombre_completo }}"
+                                              onsubmit="return confirm('¿Eliminar el rostro registrado de ' + this.dataset.nombre + '? No podrá checar con reconocimiento facial hasta que lo registres de nuevo.')">
+                                            {% csrf_token %}
+                                            <button type="submit" class="text-red-600 hover:text-red-800" title="Eliminar Rostro" aria-label="Eliminar rostro de {{ empleado.nombre_completo }}">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </form>
                                     {% endif %}
                                 </div>
                             </td>

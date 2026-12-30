@@ -90,6 +90,19 @@ class Empleado(models.Model):
         # El binario con pickle ya no se escribe ni se lee (migración 0005 lo convirtió).
         self.embedding_rostro = None
 
+    def eliminar_rostro(self):
+        """Borra el vector facial y la foto de rostro; el empleado vuelve a "Sin registrar".
+
+        No toca al empleado ni sus registros de asistencia. El archivo de la foto lo
+        borra la señal pre_save de checador/storage_backends.py al vaciar el campo.
+        """
+        self.embedding_vector = None
+        self.embedding_rostro = None
+        self.foto_rostro = None
+        self.save(update_fields=[
+            'embedding_vector', 'embedding_rostro', 'foto_rostro', 'fecha_actualizacion'
+        ])
+
     def get_face_encoding(self):
         """Recupera el encoding facial como numpy array desde embedding_vector."""
         if self.embedding_vector:

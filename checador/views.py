@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django.db.models import Count, Q
+from django.urls import reverse
 from django.utils import timezone
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_POST
@@ -317,6 +318,25 @@ def empleados_lista_view(request):
     }
     
     return render(request, 'empleados/lista.html', context)
+
+
+@login_required
+@user_passes_test(lambda u: u.is_staff)
+@require_POST
+def eliminar_rostro_view(request, empleado_id):
+    """Elimina el rostro registrado de un empleado para poder registrarlo de nuevo (solo staff)"""
+    empleado = get_object_or_404(Empleado, pk=empleado_id)
+
+    if not empleado.tiene_rostro_registrado:
+        messages.info(request, f'{empleado.nombre_completo} no tiene un rostro registrado.')
+    else:
+        empleado.eliminar_rostro()
+        messages.success(request, f'Se eliminó el rostro de {empleado.nombre_completo}. Ya puedes registrarlo de nuevo.')
+
+    # Regresar a la lista con los mismos filtros
+    url = reverse('empleados_lista')
+    filtros = request.GET.urlencode()
+    return redirect(f'{url}?{filtros}' if filtros else url)
 
 
 @login_required
